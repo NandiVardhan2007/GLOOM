@@ -1,6 +1,6 @@
 [package]
 name = "gloom-installer"
-version = "2.8.0"
+version = "2.8.1"
 description = "GLOOM installer"
 authors = ["Nandu"]
 edition = "2021"
