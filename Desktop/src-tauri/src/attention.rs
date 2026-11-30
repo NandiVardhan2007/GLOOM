@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -25,12 +24,18 @@ pub fn start(app: AppHandle) {
     std::thread::spawn(|| unsafe {
         use windows::Win32::System::LibraryLoader::GetModuleHandleW;
         use windows::Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, DispatchMessageW, GetMessageW, RegisterClassW, RegisterShellHookWindow,
-            RegisterWindowMessageW, MSG, WINDOW_STYLE, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+            CreateWindowExW, DispatchMessageW, GetMessageW, RegisterClassW,
+            RegisterShellHookWindow, RegisterWindowMessageW, MSG, WINDOW_STYLE, WNDCLASSW,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
         };
         let class = windows::core::w!("GloomAttentionHook");
         let instance = GetModuleHandleW(None).unwrap_or_default().into();
-        let wc = WNDCLASSW { lpfnWndProc: Some(shell_proc), hInstance: instance, lpszClassName: class, ..Default::default() };
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(shell_proc),
+            hInstance: instance,
+            lpszClassName: class,
+            ..Default::default()
+        };
         if RegisterClassW(&wc) == 0 {
             return;
         }
@@ -50,7 +55,10 @@ pub fn start(app: AppHandle) {
         ) else {
             return;
         };
-        SHELLHOOK.store(RegisterWindowMessageW(windows::core::w!("SHELLHOOK")), Ordering::Relaxed);
+        SHELLHOOK.store(
+            RegisterWindowMessageW(windows::core::w!("SHELLHOOK")),
+            Ordering::Relaxed,
+        );
         if !RegisterShellHookWindow(hwnd).as_bool() {
             return;
         }
@@ -61,7 +69,12 @@ pub fn start(app: AppHandle) {
     });
 }
 
-unsafe extern "system" fn shell_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+unsafe extern "system" fn shell_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     let shellhook = SHELLHOOK.load(Ordering::Relaxed);
     if shellhook != 0 && msg == shellhook {
         let target = lparam.0;
@@ -97,7 +110,9 @@ fn flash(raw: isize) {
     }
     // A dialog can flash on its own; the dock shows the main window it belongs to.
     let root = root_owner(raw);
-    let Ok(mut list) = FLASHING.lock() else { return };
+    let Ok(mut list) = FLASHING.lock() else {
+        return;
+    };
     let before = list.len();
     for h in [raw, root] {
         if h != 0 && !list.contains(&h) {
@@ -114,10 +129,14 @@ fn seen(raw: isize) {
         return;
     }
     let root = root_owner(raw);
-    let Ok(mut list) = FLASHING.lock() else { return };
+    let Ok(mut list) = FLASHING.lock() else {
+        return;
+    };
     let before = list.len();
     list.retain(|&h| {
-        h != raw && (root == 0 || (h != root && root_owner(h) != root)) && unsafe { IsWindow(Some(hwnd(h))) }.as_bool()
+        h != raw
+            && (root == 0 || (h != root && root_owner(h) != root))
+            && unsafe { IsWindow(Some(hwnd(h))) }.as_bool()
     });
     if list.len() != before {
         emit(list.clone());
@@ -130,7 +149,9 @@ fn closed(raw: isize) {
             counts.remove(&raw);
         }
     }
-    let Ok(mut list) = FLASHING.lock() else { return };
+    let Ok(mut list) = FLASHING.lock() else {
+        return;
+    };
     let before = list.len();
     list.retain(|&h| h != raw && unsafe { IsWindow(Some(hwnd(h))) }.as_bool());
     if list.len() != before {
@@ -160,7 +181,9 @@ fn title_changed(raw: isize) {
     let len = unsafe { GetWindowTextW(hwnd(raw), &mut buf) }.max(0) as usize;
     let count = title_count(&String::from_utf16_lossy(&buf[..len]));
     let counts = COUNTS.get_or_init(|| Mutex::new(HashMap::new()));
-    let Ok(mut counts) = counts.lock() else { return };
+    let Ok(mut counts) = counts.lock() else {
+        return;
+    };
     let previous = counts.insert(raw, count);
     // Titles change all the time; the dock only needs to look again when a count appears,
     // changes or goes away.
@@ -174,7 +197,9 @@ fn title_changed(raw: isize) {
 /// Windows that asked for attention and haven't been looked at yet.
 #[tauri::command]
 pub fn get_attention_windows() -> Vec<isize> {
-    let Ok(mut list) = FLASHING.lock() else { return Vec::new() };
+    let Ok(mut list) = FLASHING.lock() else {
+        return Vec::new();
+    };
     list.retain(|&h| unsafe { IsWindow(Some(hwnd(h))) }.as_bool());
     list.clone()
 }

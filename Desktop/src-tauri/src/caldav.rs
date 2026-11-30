@@ -27,20 +27,28 @@ fn load_password(username: &str) -> Option<String> {
 }
 
 fn configured(app: &AppHandle) -> Option<(String, String)> {
-    let enabled = crate::utils::get_setting_str(app, "gloom-caldav-enabled").as_deref() == Some("true");
+    let enabled =
+        crate::utils::get_setting_str(app, "gloom-caldav-enabled").as_deref() == Some("true");
     let url = crate::utils::get_setting_str(app, "gloom-caldav-url").filter(|s| !s.is_empty())?;
-    let username = crate::utils::get_setting_str(app, "gloom-caldav-username").filter(|s| !s.is_empty())?;
+    let username =
+        crate::utils::get_setting_str(app, "gloom-caldav-username").filter(|s| !s.is_empty())?;
     enabled.then_some((url, username))
 }
 
 pub fn stored_credentials(app: &AppHandle) -> Option<Creds> {
     let (url, username) = configured(app)?;
     let password = load_password(&username)?;
-    Some(Creds { url, username, password })
+    Some(Creds {
+        url,
+        username,
+        password,
+    })
 }
 
 pub fn is_connected(app: &AppHandle) -> bool {
-    configured(app).map(|(_, user)| load_password(&user).is_some()).unwrap_or(false)
+    configured(app)
+        .map(|(_, user)| load_password(&user).is_some())
+        .unwrap_or(false)
 }
 
 pub fn error_chain(e: &dyn std::error::Error) -> String {
@@ -87,7 +95,11 @@ async fn dav(
             if e.is_timeout() {
                 "The server took too long to respond.".to_string()
             } else if e.is_connect() {
-                format!("Couldn't connect to {}: {}", url.host_str().unwrap_or("the server"), detail)
+                format!(
+                    "Couldn't connect to {}: {}",
+                    url.host_str().unwrap_or("the server"),
+                    detail
+                )
             } else {
                 format!("Request failed: {}", detail)
             }
@@ -97,7 +109,11 @@ async fn dav(
         return Err(AUTH_ERROR.to_string());
     }
     if !status.is_success() {
-        return Err(format!("The server answered {} at {}.", status.as_u16(), url));
+        return Err(format!(
+            "The server answered {} at {}.",
+            status.as_u16(),
+            url
+        ));
     }
     resp.text().await.map_err(|e| e.to_string())
 }
@@ -105,7 +121,10 @@ async fn dav(
 fn href_inside(doc: &roxmltree::Document, parent: &str) -> Option<String> {
     doc.descendants()
         .find(|n| n.is_element() && n.tag_name().name() == parent)
-        .and_then(|n| n.descendants().find(|c| c.is_element() && c.tag_name().name() == "href"))
+        .and_then(|n| {
+            n.descendants()
+                .find(|c| c.is_element() && c.tag_name().name() == "href")
+        })
         .and_then(|h| h.text())
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
@@ -116,19 +135,40 @@ const DISCOVERY_BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?><d:propfin
 const LIST_BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/"><d:prop><d:resourcetype/><d:displayname/><a:calendar-color/><c:supported-calendar-component-set/></d:prop></d:propfind>"#;
 
 async fn discover_home(client: &reqwest::Client, creds: &Creds, base: &Url) -> Result<Url, String> {
-    let xml = dav(client, "PROPFIND", base, creds, "0", DISCOVERY_BODY.to_string()).await?;
+    let xml = dav(
+        client,
+        "PROPFIND",
+        base,
+        creds,
+        "0",
+        DISCOVERY_BODY.to_string(),
+    )
+    .await?;
     let (home, principal) = {
-        let doc = roxmltree::Document::parse(&xml).map_err(|_| "The server sent an unreadable response.".to_string())?;
-        (href_inside(&doc, "calendar-home-set"), href_inside(&doc, "current-user-principal"))
+        let doc = roxmltree::Document::parse(&xml)
+            .map_err(|_| "The server sent an unreadable response.".to_string())?;
+        (
+            href_inside(&doc, "calendar-home-set"),
+            href_inside(&doc, "current-user-principal"),
+        )
     };
     if let Some(home) = home {
         return base.join(&home).map_err(|e| e.to_string());
     }
     if let Some(principal) = principal {
         let principal_url = base.join(&principal).map_err(|e| e.to_string())?;
-        let xml = dav(client, "PROPFIND", &principal_url, creds, "0", DISCOVERY_BODY.to_string()).await?;
+        let xml = dav(
+            client,
+            "PROPFIND",
+            &principal_url,
+            creds,
+            "0",
+            DISCOVERY_BODY.to_string(),
+        )
+        .await?;
         let home = {
-            let doc = roxmltree::Document::parse(&xml).map_err(|_| "The server sent an unreadable response.".to_string())?;
+            let doc = roxmltree::Document::parse(&xml)
+                .map_err(|_| "The server sent an unreadable response.".to_string())?;
             href_inside(&doc, "calendar-home-set")
         };
         if let Some(home) = home {
@@ -144,20 +184,30 @@ struct RemoteCalendar {
     color: Option<String>,
 }
 
-async fn list_calendars(client: &reqwest::Client, creds: &Creds, home: &Url) -> Result<Vec<RemoteCalendar>, String> {
+async fn list_calendars(
+    client: &reqwest::Client,
+    creds: &Creds,
+    home: &Url,
+) -> Result<Vec<RemoteCalendar>, String> {
     let xml = dav(client, "PROPFIND", home, creds, "1", LIST_BODY.to_string()).await?;
     parse_calendar_list(&xml, home)
 }
 
 fn parse_calendar_list(xml: &str, home: &Url) -> Result<Vec<RemoteCalendar>, String> {
-    let doc = roxmltree::Document::parse(xml).map_err(|_| "The server sent an unreadable response.".to_string())?;
+    let doc = roxmltree::Document::parse(xml)
+        .map_err(|_| "The server sent an unreadable response.".to_string())?;
     let mut out = Vec::new();
-    for resp in doc.descendants().filter(|n| n.is_element() && n.tag_name().name() == "response") {
+    for resp in doc
+        .descendants()
+        .filter(|n| n.is_element() && n.tag_name().name() == "response")
+    {
         let is_calendar = resp.descendants().any(|n| {
             n.is_element()
                 && n.tag_name().name() == "calendar"
                 && n.tag_name().namespace() == Some(CALDAV_NS)
-                && n.parent().map(|p| p.tag_name().name() == "resourcetype").unwrap_or(false)
+                && n.parent()
+                    .map(|p| p.tag_name().name() == "resourcetype")
+                    .unwrap_or(false)
         });
         if !is_calendar {
             continue;
@@ -177,7 +227,9 @@ fn parse_calendar_list(xml: &str, home: &Url) -> Result<Vec<RemoteCalendar>, Str
         else {
             continue;
         };
-        let Ok(url) = home.join(href.trim()) else { continue };
+        let Ok(url) = home.join(href.trim()) else {
+            continue;
+        };
         let text_of = |name: &str| {
             resp.descendants()
                 .find(|n| n.is_element() && n.tag_name().name() == name)
@@ -185,7 +237,13 @@ fn parse_calendar_list(xml: &str, home: &Url) -> Result<Vec<RemoteCalendar>, Str
                 .map(|t| t.trim().to_string())
                 .filter(|t| !t.is_empty())
         };
-        let color = text_of("calendar-color").map(|c| if c.starts_with('#') && c.len() == 9 { c[..7].to_string() } else { c });
+        let color = text_of("calendar-color").map(|c| {
+            if c.starts_with('#') && c.len() == 9 {
+                c[..7].to_string()
+            } else {
+                c
+            }
+        });
         let name = text_of("displayname").unwrap_or_else(|| "Calendar".to_string());
         out.push(RemoteCalendar { url, name, color });
     }
@@ -229,7 +287,9 @@ pub fn parse_when(params: &str, value: &str) -> Option<(i64, bool)> {
     let params = params.to_ascii_uppercase();
     if params.contains("VALUE=DATE") && !params.contains("DATE-TIME") || v.len() == 8 {
         let date = NaiveDate::parse_from_str(v, "%Y%m%d").ok()?;
-        let local = Local.from_local_datetime(&date.and_hms_opt(0, 0, 0)?).earliest()?;
+        let local = Local
+            .from_local_datetime(&date.and_hms_opt(0, 0, 0)?)
+            .earliest()?;
         return Some((local.timestamp_millis(), true));
     }
     if let Some(utc) = v.strip_suffix('Z') {
@@ -237,7 +297,13 @@ pub fn parse_when(params: &str, value: &str) -> Option<(i64, bool)> {
         return Some((Utc.from_utc_datetime(&naive).timestamp_millis(), false));
     }
     let naive = NaiveDateTime::parse_from_str(v, "%Y%m%dT%H%M%S").ok()?;
-    Some((Local.from_local_datetime(&naive).earliest()?.timestamp_millis(), false))
+    Some((
+        Local
+            .from_local_datetime(&naive)
+            .earliest()?
+            .timestamp_millis(),
+        false,
+    ))
 }
 
 #[derive(Default)]
@@ -256,7 +322,9 @@ fn parse_ics(ics: &str, calendar: &str, color: &Option<String>) -> Vec<CalEvent>
     let mut in_alarm = false;
 
     for line in unfold(ics) {
-        let Some((head, value)) = line.split_once(':') else { continue };
+        let Some((head, value)) = line.split_once(':') else {
+            continue;
+        };
         let mut parts = head.split(';');
         let name = parts.next().unwrap_or("").to_ascii_uppercase();
         let params = parts.collect::<Vec<_>>().join(";");
@@ -278,7 +346,9 @@ fn parse_ics(ics: &str, calendar: &str, color: &Option<String>) -> Vec<CalEvent>
                     match name.as_str() {
                         "UID" => raw.uid = value.trim().to_string(),
                         "SUMMARY" => raw.summary = unescape(value),
-                        "LOCATION" => raw.location = Some(unescape(value)).filter(|l| !l.trim().is_empty()),
+                        "LOCATION" => {
+                            raw.location = Some(unescape(value)).filter(|l| !l.trim().is_empty())
+                        }
                         "STATUS" => raw.status = value.trim().to_ascii_uppercase(),
                         "DTSTART" => raw.start = Some((params, value.to_string())),
                         "DTEND" => raw.end = Some((params, value.to_string())),
@@ -307,7 +377,11 @@ fn finish_event(raw: RawEvent, calendar: &str, color: &Option<String>) -> Option
         uid: raw.uid,
         calendar: calendar.to_string(),
         color: color.clone(),
-        title: if title.is_empty() { "(No title)".to_string() } else { title },
+        title: if title.is_empty() {
+            "(No title)".to_string()
+        } else {
+            title
+        },
         location: raw.location,
         all_day,
         start,
@@ -329,10 +403,18 @@ async fn fetch_events(
     parse_report(&xml, &cal.name, &cal.color)
 }
 
-fn parse_report(xml: &str, calendar: &str, color: &Option<String>) -> Result<Vec<CalEvent>, String> {
-    let doc = roxmltree::Document::parse(xml).map_err(|_| "The server sent an unreadable response.".to_string())?;
+fn parse_report(
+    xml: &str,
+    calendar: &str,
+    color: &Option<String>,
+) -> Result<Vec<CalEvent>, String> {
+    let doc = roxmltree::Document::parse(xml)
+        .map_err(|_| "The server sent an unreadable response.".to_string())?;
     let mut events = Vec::new();
-    for node in doc.descendants().filter(|n| n.is_element() && n.tag_name().name() == "calendar-data") {
+    for node in doc
+        .descendants()
+        .filter(|n| n.is_element() && n.tag_name().name() == "calendar-data")
+    {
         if let Some(ics) = node.text() {
             events.extend(parse_ics(ics, calendar, color));
         }
@@ -354,7 +436,8 @@ pub async fn fetch_all(creds: &Creds) -> Result<(Vec<CalInfo>, Vec<CalEvent>), S
     }
 
     let now = Local::now();
-    let fmt = |t: chrono::DateTime<Local>| t.with_timezone(&Utc).format("%Y%m%dT%H%M%SZ").to_string();
+    let fmt =
+        |t: chrono::DateTime<Local>| t.with_timezone(&Utc).format("%Y%m%dT%H%M%SZ").to_string();
     let from = fmt(now - Days::days(LOOKBACK_DAYS));
     let to = fmt(now + Days::days(LOOKAHEAD_DAYS));
 
@@ -375,7 +458,13 @@ pub async fn fetch_all(creds: &Creds) -> Result<(Vec<CalInfo>, Vec<CalEvent>), S
         return Err(last_error.unwrap_or_else(|| "Couldn't read any calendar.".to_string()));
     }
     events.sort_by_key(|e| e.start);
-    let infos = calendars.into_iter().map(|c| CalInfo { name: c.name, color: c.color }).collect();
+    let infos = calendars
+        .into_iter()
+        .map(|c| CalInfo {
+            name: c.name,
+            color: c.color,
+        })
+        .collect();
     Ok((infos, events))
 }
 
@@ -406,16 +495,23 @@ pub async fn caldav_connect(
             }
         }
     }
-    entry(&username)?
-        .set_password(&password)
-        .map_err(|e| format!("Couldn't save the password to Windows Credential Manager: {}", e))?;
+    entry(&username)?.set_password(&password).map_err(|e| {
+        format!(
+            "Couldn't save the password to Windows Credential Manager: {}",
+            e
+        )
+    })?;
 
     for (key, value) in [
         ("gloom-caldav-url", url),
         ("gloom-caldav-username", username),
         ("gloom-caldav-enabled", "true".to_string()),
     ] {
-        crate::commands::save_setting(app.clone(), key.to_string(), serde_json::Value::String(value))?;
+        crate::commands::save_setting(
+            app.clone(),
+            key.to_string(),
+            serde_json::Value::String(value),
+        )?;
     }
 
     calendar_sync::put_source(
@@ -472,9 +568,14 @@ mod tests {
 
     #[test]
     fn normalizes_server_addresses() {
-        assert_eq!(normalize_base("cloud.example.com").unwrap().as_str(), "https://cloud.example.com/remote.php/dav/");
         assert_eq!(
-            normalize_base(" https://cloud.example.com/remote.php/dav ").unwrap().as_str(),
+            normalize_base("cloud.example.com").unwrap().as_str(),
+            "https://cloud.example.com/remote.php/dav/"
+        );
+        assert_eq!(
+            normalize_base(" https://cloud.example.com/remote.php/dav ")
+                .unwrap()
+                .as_str(),
             "https://cloud.example.com/remote.php/dav"
         );
     }
@@ -522,7 +623,10 @@ mod tests {
         let names: Vec<&str> = cals.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["Personal", "Contact birthdays"]);
         assert_eq!(cals[0].color.as_deref(), Some("#0082c9"));
-        assert_eq!(cals[0].url.as_str(), "https://cloud.example.com/remote.php/dav/calendars/alice/personal/");
+        assert_eq!(
+            cals[0].url.as_str(),
+            "https://cloud.example.com/remote.php/dav/calendars/alice/personal/"
+        );
         assert_eq!(cals[1].color, None);
     }
 

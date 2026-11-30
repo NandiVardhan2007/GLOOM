@@ -1,5 +1,5 @@
 :root {
-  --window-bg: rgba(10, 10, 15, 0.75);
+  --window-bg: #000000;
   --window-line: rgba(255, 255, 255, 0.08);
   --window-bar: rgba(255, 255, 255, 0.02);
   --window-bar-line: rgba(255, 255, 255, 0.05);

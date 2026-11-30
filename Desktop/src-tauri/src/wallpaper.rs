@@ -1,4 +1,3 @@
-
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -48,7 +47,11 @@ struct Wallpaper {
 }
 
 fn colorref_rgb(c: u32) -> [u8; 3] {
-    [(c & 0xff) as u8, ((c >> 8) & 0xff) as u8, ((c >> 16) & 0xff) as u8]
+    [
+        (c & 0xff) as u8,
+        ((c >> 8) & 0xff) as u8,
+        ((c >> 16) & 0xff) as u8,
+    ]
 }
 
 fn non_empty(path: String) -> Option<PathBuf> {
@@ -60,19 +63,26 @@ fn non_empty(path: String) -> Option<PathBuf> {
 fn monitor_wallpaper(left: i32, top: i32) -> Option<Wallpaper> {
     use windows::core::PCWSTR;
     use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+        COINIT_MULTITHREADED,
     };
     use windows::Win32::UI::Shell::{
-        DesktopWallpaper, IDesktopWallpaper, DWPOS_CENTER, DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH, DWPOS_TILE,
+        DesktopWallpaper, IDesktopWallpaper, DWPOS_CENTER, DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH,
+        DWPOS_TILE,
     };
     unsafe {
         let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         let found = (|| {
-            let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL).ok()?;
+            let desktop: IDesktopWallpaper =
+                CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL).ok()?;
             let mut path = None;
             for i in 0..desktop.GetMonitorDevicePathCount().ok()? {
-                let Ok(id) = desktop.GetMonitorDevicePathAt(i) else { continue };
-                let here = desktop.GetMonitorRECT(PCWSTR(id.0)).is_ok_and(|r| r.left == left && r.top == top);
+                let Ok(id) = desktop.GetMonitorDevicePathAt(i) else {
+                    continue;
+                };
+                let here = desktop
+                    .GetMonitorRECT(PCWSTR(id.0))
+                    .is_ok_and(|r| r.left == left && r.top == top);
                 if here {
                     if let Ok(p) = desktop.GetWallpaper(PCWSTR(id.0)) {
                         path = Some(p.to_string().ok().and_then(non_empty));
@@ -123,7 +133,11 @@ fn desktop_wallpaper() -> Wallpaper {
     };
     let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     Wallpaper {
-        path: if ok { non_empty(String::from_utf16_lossy(&buf[..len])) } else { None },
+        path: if ok {
+            non_empty(String::from_utf16_lossy(&buf[..len]))
+        } else {
+            None
+        },
         fit: wallpaper_fit(),
         color: colorref_rgb(unsafe { GetSysColor(COLOR_BACKGROUND) }),
     }
@@ -150,7 +164,8 @@ fn background_type() -> Option<u32> {
 }
 
 fn transcoded_wallpaper() -> Option<PathBuf> {
-    let path = PathBuf::from(std::env::var_os("APPDATA")?).join("Microsoft\\Windows\\Themes\\TranscodedWallpaper");
+    let path = PathBuf::from(std::env::var_os("APPDATA")?)
+        .join("Microsoft\\Windows\\Themes\\TranscodedWallpaper");
     path.is_file().then_some(path)
 }
 
@@ -174,23 +189,44 @@ fn candidates(wallpaper: &Wallpaper) -> Vec<PathBuf> {
 
 fn read_desktop_string(name: windows::core::PCWSTR) -> Option<String> {
     use windows::Win32::System::Registry::{
-        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, REG_VALUE_TYPE,
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+        REG_VALUE_TYPE,
     };
     unsafe {
         let mut hkey = HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, windows::core::w!("Control Panel\\Desktop"), Some(0), KEY_READ, &mut hkey).is_err() {
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            windows::core::w!("Control Panel\\Desktop"),
+            Some(0),
+            KEY_READ,
+            &mut hkey,
+        )
+        .is_err()
+        {
             return None;
         }
         let mut buf = [0u16; 64];
         let mut size = std::mem::size_of_val(&buf) as u32;
         let mut kind = REG_VALUE_TYPE::default();
-        let result = RegQueryValueExW(hkey, name, None, Some(&mut kind), Some(buf.as_mut_ptr() as *mut u8), Some(&mut size));
+        let result = RegQueryValueExW(
+            hkey,
+            name,
+            None,
+            Some(&mut kind),
+            Some(buf.as_mut_ptr() as *mut u8),
+            Some(&mut size),
+        );
         let _ = RegCloseKey(hkey);
         if result.is_err() {
             return None;
         }
         let len = (size as usize / 2).min(buf.len());
-        Some(String::from_utf16_lossy(&buf[..len]).trim_end_matches('\0').trim().to_string())
+        Some(
+            String::from_utf16_lossy(&buf[..len])
+                .trim_end_matches('\0')
+                .trim()
+                .to_string(),
+        )
     }
 }
 
@@ -211,13 +247,21 @@ fn wallpaper_fit() -> String {
 
 // By content rather than extension: TranscodedWallpaper has none, and image::open gives up on it.
 fn decode(path: &Path) -> Option<image::DynamicImage> {
-    image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()
+    image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()
 }
 
 fn load_blurred(path: &Path, blur: u32) -> Option<(String, u32, u32)> {
     let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
     if let Ok(cache) = CACHE.lock() {
-        if let Some(hit) = cache.iter().find(|c| c.path == path && c.modified == modified && c.blur == blur) {
+        if let Some(hit) = cache
+            .iter()
+            .find(|c| c.path == path && c.modified == modified && c.blur == blur)
+        {
             return Some((hit.image.clone(), hit.width, hit.height));
         }
     }
@@ -225,11 +269,17 @@ fn load_blurred(path: &Path, blur: u32) -> Option<(String, u32, u32)> {
     let img = decode(path)?;
     let (width, height) = (img.width(), img.height());
     let small = img.thumbnail(BACKDROP_SIZE, BACKDROP_SIZE);
-    let small = if blur > 0 { small.blur(blur as f32) } else { small };
+    let small = if blur > 0 {
+        small.blur(blur as f32)
+    } else {
+        small
+    };
 
     let mut out = Vec::new();
     image::DynamicImage::ImageRgb8(small.to_rgb8())
-        .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85))
+        .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(
+            &mut out, 85,
+        ))
         .ok()?;
     let data = data_url("image/jpeg", &out);
 
@@ -238,14 +288,24 @@ fn load_blurred(path: &Path, blur: u32) -> Option<(String, u32, u32)> {
         if cache.len() >= CACHE_LIMIT {
             cache.remove(0);
         }
-        cache.push(CachedImage { path: path.to_path_buf(), modified, blur, image: data.clone(), width, height });
+        cache.push(CachedImage {
+            path: path.to_path_buf(),
+            modified,
+            blur,
+            image: data.clone(),
+            width,
+            height,
+        });
     }
     Some((data, width, height))
 }
 
 fn data_url(mime: &str, bytes: &[u8]) -> String {
     use base64::Engine;
-    format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+    format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
 }
 
 // A few pixels of the desktop color, stretched over the monitor.
@@ -270,8 +330,13 @@ fn load_backdrop(left: i32, top: i32, blur: u32) -> Option<(String, u32, u32, St
 /// The wallpaper behind the calling window, blurred by `blur` pixels of the small copy.
 /// A solid color desktop comes back as a small image of that color.
 #[tauri::command]
-pub async fn get_wallpaper_backdrop(window: Window, blur: u32) -> Result<Option<WallpaperBackdrop>, String> {
-    let Some(monitor) = window.current_monitor().map_err(|e| e.to_string())? else { return Ok(None) };
+pub async fn get_wallpaper_backdrop(
+    window: Window,
+    blur: u32,
+) -> Result<Option<WallpaperBackdrop>, String> {
+    let Some(monitor) = window.current_monitor().map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
     let scale = monitor.scale_factor();
     let m_pos = *monitor.position();
     let m_size = *monitor.size();
@@ -279,10 +344,13 @@ pub async fn get_wallpaper_backdrop(window: Window, blur: u32) -> Result<Option<
     let w_size = window.outer_size().map_err(|e| e.to_string())?;
 
     let blur = blur.min(40);
-    let loaded = tauri::async_runtime::spawn_blocking(move || load_backdrop(m_pos.x, m_pos.y, blur))
-        .await
-        .map_err(|e| e.to_string())?;
-    let Some((image, image_width, image_height, fit)) = loaded else { return Ok(None) };
+    let loaded =
+        tauri::async_runtime::spawn_blocking(move || load_backdrop(m_pos.x, m_pos.y, blur))
+            .await
+            .map_err(|e| e.to_string())?;
+    let Some((image, image_width, image_height, fit)) = loaded else {
+        return Ok(None);
+    };
 
     Ok(Some(WallpaperBackdrop {
         image,
@@ -312,7 +380,9 @@ pub struct SurfaceRect {
 #[tauri::command]
 pub async fn is_backdrop_covered(window: Window, rect: SurfaceRect) -> bool {
     use windows::Win32::Foundation::RECT;
-    let (Ok(hwnd), Ok(origin)) = (window.hwnd(), window.inner_position()) else { return false };
+    let (Ok(hwnd), Ok(origin)) = (window.hwnd(), window.inner_position()) else {
+        return false;
+    };
     let scale = window.scale_factor().unwrap_or(1.0);
     let px = |v: f64| (v * scale).round() as i32;
     // A couple of pixels in, so a window that only touches the edge doesn't count.
@@ -328,11 +398,13 @@ pub async fn is_backdrop_covered(window: Window, rect: SurfaceRect) -> bool {
 // Walks down the z-order from `hwnd` until it reaches the desktop.
 fn window_behind(hwnd: isize, area: windows::Win32::Foundation::RECT) -> bool {
     use windows::Win32::Foundation::{HWND, RECT};
-    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
+    use windows::Win32::Graphics::Dwm::{
+        DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetLayeredWindowAttributes, GetWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId,
-        IsIconic, IsWindowVisible, GWL_EXSTYLE, GW_HWNDNEXT, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_LAYERED,
-        WS_EX_TRANSPARENT,
+        GetClassNameW, GetLayeredWindowAttributes, GetWindow, GetWindowLongW, GetWindowRect,
+        GetWindowThreadProcessId, IsIconic, IsWindowVisible, GWL_EXSTYLE, GW_HWNDNEXT,
+        LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_LAYERED, WS_EX_TRANSPARENT,
     };
     let own = std::process::id();
     let mut next = unsafe { GetWindow(HWND(hwnd as *mut _), GW_HWNDNEXT) }.unwrap_or_default();
@@ -374,7 +446,9 @@ fn window_behind(hwnd: isize, area: windows::Win32::Foundation::RECT) -> bool {
                 }
             }
             let mut cloaked = 0u32;
-            if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4).is_ok() && cloaked != 0 {
+            if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4).is_ok()
+                && cloaked != 0
+            {
                 continue;
             }
             let mut r = RECT::default();
@@ -386,7 +460,12 @@ fn window_behind(hwnd: isize, area: windows::Win32::Foundation::RECT) -> bool {
             )
             .is_ok()
                 || GetWindowRect(h, &mut r).is_ok();
-            if has_rect && r.left < area.right && r.right > area.left && r.top < area.bottom && r.bottom > area.top {
+            if has_rect
+                && r.left < area.right
+                && r.right > area.left
+                && r.top < area.bottom
+                && r.bottom > area.top
+            {
                 return true;
             }
         }

@@ -86,7 +86,6 @@ flowchart TD
 The primary interaction surface anchors at the upper screen boundary, expanding dynamically to present glanceable telemetry and controls:
 
 - **Media Subsystem**: Intercepts active playback sessions via Windows GSMTC (Global System Media Transport Controls) and captures output frequencies through WASAPI loopback. Features real-time HSL dominant color extraction, multi-mode visualizers (frequency bars, liquid wave, breathing aura), mouse wheel volume scrubbing, and fine-grained seek scrubbers.
-- **Synced Lyrics Engine**: Employs a low-latency waterfall query engine. It prioritizes local stream title parsing to extract broadcast lyrics without network requests, falling back to a native Rust client querying LRCLIB endpoints (exact match, cleaned artist/title, search query). Categorizes lines into active, near, and distant visual tiers with automatic duration alignment.
 - **Productivity Drawer**: Houses a Win32 clipboard history monitor listening to `WM_CLIPBOARDUPDATE`, maintaining an in-memory ring buffer with deduplication and JSON persistence. Includes a persistent scratchpad with auto-save and dynamic keyboard focus acquisition (`request_notch_keyboard_focus`) that temporarily toggles `WS_EX_NOACTIVATE` and returns focus upon blur.
 - **System Telemetry**: Reads real-time hardware telemetry via `GetSystemTimes` (CPU load), `GlobalMemoryStatusEx` (physical and virtual RAM allocation), `GetDiskFreeSpaceExW` (storage capacity), and `GetIfTable2` (network interface throughput).
 - **Control Center**: Provides quick toggles for Wi-Fi network scanning, Bluetooth peripheral enumeration, per-app Core Audio session volume sliders, display brightness, and system power actions.
@@ -140,7 +139,6 @@ GLOOM supports two primary geometry configurations:
 | **Animation Engine** | Framer Motion, CSS Transforms | Harmonic spring physics, layout animations, GPU layer promotion |
 | **Web Runtime** | Microsoft Edge WebView2 (Evergreen) | Hardware-accelerated Chromium rendering host |
 | **Calendar Protocol** | CalDAV (RFC 4791), ICS (RFC 5545) | Bi-directional calendar synchronization and schedule caching |
-| **Lyrics Protocol** | LRCLIB REST API, Local GSMTC Streams | Synchronized lyrics retrieval, time-code alignment |
 
 ---
 
@@ -235,7 +233,7 @@ GLOOM/
 ├── Desktop/                  # Primary desktop application workspace
 │   ├── src/                  # React 19 frontend (Dynamic Island, Dock, Settings, Calendar)
 │   │   ├── components/       # DynamicIsland, Dock, ProductivityDrawer, Navigation
-│   │   ├── hooks/            # Lyrics synchronization, media, telemetry hooks
+│   │   ├── hooks/            # Media, telemetry, and settings synchronization hooks
 │   │   ├── icons/            # SVG system icons
 │   │   └── settings/         # 11-category settings tabs and fuzzy search engine
 │   └── src-tauri/            # Rust native backend

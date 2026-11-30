@@ -1,4 +1,3 @@
-
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 
@@ -87,7 +86,8 @@ fn tree_pids() -> Vec<u32> {
             return vec![me];
         }
 
-        let mut children: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+        let mut children: std::collections::HashMap<u32, Vec<u32>> =
+            std::collections::HashMap::new();
         let mut entry = PROCESSENTRY32W {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
@@ -193,7 +193,8 @@ pub fn start_reclaim_worker(app: tauri::AppHandle) {
                     continue;
                 }
 
-                let since_interaction = now.saturating_sub(LAST_INTERACTION_MS.load(Ordering::Relaxed));
+                let since_interaction =
+                    now.saturating_sub(LAST_INTERACTION_MS.load(Ordering::Relaxed));
                 let idle = since_interaction.min(system_idle_ms());
 
                 if idle < SETTLE_MS {
@@ -211,9 +212,7 @@ pub fn start_reclaim_worker(app: tauri::AppHandle) {
 
                 last_trim = now;
                 let trimmed = trim_tree();
-                crate::diagnostics::log(&format!(
-                    "idle reclaim: trimmed {trimmed} processes"
-                ));
+                crate::diagnostics::log(&format!("idle reclaim: trimmed {trimmed} processes"));
             }
         })
         .ok();

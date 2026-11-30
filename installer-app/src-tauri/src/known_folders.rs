@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{
-    SHGetKnownFolderPath, FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_ProgramFilesX64,
-    FOLDERID_PublicDesktop, FOLDERID_Programs, FOLDERID_UserProgramFiles, FOLDERID_CommonStartMenu,
-    FOLDERID_StartMenu, KF_FLAG_CREATE,
+    FOLDERID_CommonPrograms, FOLDERID_CommonStartMenu, FOLDERID_Desktop, FOLDERID_ProgramFilesX64,
+    FOLDERID_Programs, FOLDERID_PublicDesktop, FOLDERID_StartMenu, FOLDERID_UserProgramFiles,
+    SHGetKnownFolderPath, KF_FLAG_CREATE,
 };
 
 fn known_folder(rfid: *const windows::core::GUID) -> Option<PathBuf> {

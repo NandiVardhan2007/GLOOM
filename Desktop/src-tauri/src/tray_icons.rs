@@ -1,20 +1,24 @@
-
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::Mutex;
+use windows::core::Interface;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+};
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern, TreeScope_Descendants,
-    UIA_InvokePatternId,
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
+    TreeScope_Descendants, UIA_InvokePatternId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowA, GetAncestor, GetClassNameA, GetCursorPos, GetForegroundWindow, GetShellWindow, GetWindowLongA, GetWindowRect,
-    GetWindowThreadProcessId, IsWindow, IsWindowVisible, SetForegroundWindow,
-    SetLayeredWindowAttributes, SetWindowLongA, SetWindowPos, ShowWindow, GA_ROOT, GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    FindWindowA, GetAncestor, GetClassNameA, GetCursorPos, GetForegroundWindow, GetShellWindow,
+    GetWindowLongA, GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongA, SetWindowPos, ShowWindow,
+    GA_ROOT, GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, WS_EX_LAYERED, WS_EX_TRANSPARENT,
 };
-use windows::core::Interface;
 
 static AUTOMATION_LOCK: Mutex<()> = Mutex::new(());
 static FLYOUT_OPEN: AtomicBool = AtomicBool::new(false);
@@ -27,7 +31,12 @@ fn automation() -> windows::core::Result<IUIAutomation> {
 }
 
 fn find_window(class: &std::ffi::CStr) -> windows::core::Result<HWND> {
-    unsafe { FindWindowA(windows::core::PCSTR(class.as_ptr() as *const u8), windows::core::PCSTR::null()) }
+    unsafe {
+        FindWindowA(
+            windows::core::PCSTR(class.as_ptr() as *const u8),
+            windows::core::PCSTR::null(),
+        )
+    }
 }
 
 fn foreground_description() -> String {
@@ -49,7 +58,10 @@ fn flyout_owns_focus() -> bool {
     let root = if root.0.is_null() { fg } else { root };
     matches!(
         class_name(root).as_str(),
-        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "TopLevelWindowForOverflowXamlIsland" | "NotifyIconOverflowWindow"
+        "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "TopLevelWindowForOverflowXamlIsland"
+            | "NotifyIconOverflowWindow"
     )
 }
 
@@ -61,23 +73,36 @@ fn find_overflow_window() -> Option<HWND> {
 
 fn invoke_element(el: &IUIAutomationElement) -> bool {
     unsafe {
-        let Ok(pattern) = el.GetCurrentPattern(UIA_InvokePatternId) else { return false };
-        let Ok(invoke_pattern) = pattern.cast::<IUIAutomationInvokePattern>() else { return false };
+        let Ok(pattern) = el.GetCurrentPattern(UIA_InvokePatternId) else {
+            return false;
+        };
+        let Ok(invoke_pattern) = pattern.cast::<IUIAutomationInvokePattern>() else {
+            return false;
+        };
         invoke_pattern.Invoke().is_ok()
     }
 }
 
-fn find_show_hidden_icons_button(automation: &IUIAutomation, tray_root: &IUIAutomationElement) -> Option<IUIAutomationElement> {
+fn find_show_hidden_icons_button(
+    automation: &IUIAutomation,
+    tray_root: &IUIAutomationElement,
+) -> Option<IUIAutomationElement> {
     unsafe {
         let condition = automation.CreateTrueCondition().ok()?;
         let all = tray_root.FindAll(TreeScope_Descendants, &condition).ok()?;
         for i in 0..all.Length().unwrap_or(0) {
             if let Ok(el) = all.GetElement(i) {
-                let automation_id = el.CurrentAutomationId().map(|s| s.to_string()).unwrap_or_default();
+                let automation_id = el
+                    .CurrentAutomationId()
+                    .map(|s| s.to_string())
+                    .unwrap_or_default();
                 if automation_id == "NotificationChevron" || automation_id == "OverflowButton" {
                     return Some(el);
                 }
-                let name = el.CurrentName().map(|s| s.to_string().to_lowercase()).unwrap_or_default();
+                let name = el
+                    .CurrentName()
+                    .map(|s| s.to_string().to_lowercase())
+                    .unwrap_or_default();
                 if name.contains("hidden icons") || name.contains("gizli simge") {
                     return Some(el);
                 }
@@ -87,14 +112,31 @@ fn find_show_hidden_icons_button(automation: &IUIAutomation, tray_root: &IUIAuto
     }
 }
 
-fn send_keys(keys: &[(windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY, bool)]) {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP};
+fn send_keys(
+    keys: &[(
+        windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY,
+        bool,
+    )],
+) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+    };
     let inputs: Vec<INPUT> = keys
         .iter()
         .map(|&(vk, up)| INPUT {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 {
-                ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, time: 0, dwExtraInfo: 0 },
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: if up {
+                        KEYEVENTF_KEYUP
+                    } else {
+                        Default::default()
+                    },
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
             },
         })
         .collect();
@@ -109,7 +151,11 @@ fn class_name(hwnd: HWND) -> String {
 
 fn taskbar_has_focus() -> bool {
     let fg = unsafe { GetForegroundWindow() };
-    !fg.0.is_null() && matches!(class_name(fg).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+    !fg.0.is_null()
+        && matches!(
+            class_name(fg).as_str(),
+            "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        )
 }
 
 fn restore_foreground(target: HWND) -> bool {
@@ -123,7 +169,8 @@ fn restore_foreground(target: HWND) -> bool {
         }
         let ours = GetCurrentThreadId();
         let theirs = GetWindowThreadProcessId(GetForegroundWindow(), None);
-        let attached = theirs != 0 && theirs != ours && AttachThreadInput(ours, theirs, true).as_bool();
+        let attached =
+            theirs != 0 && theirs != ours && AttachThreadInput(ours, theirs, true).as_bool();
         let restored = SetForegroundWindow(target).as_bool();
         if attached {
             let _ = AttachThreadInput(ours, theirs, false);
@@ -149,7 +196,10 @@ fn leave_taskbar_focus(flyout: HWND, open_count: u64) {
                 previous = unsafe { GetShellWindow() };
             }
             let restored = restore_foreground(previous);
-            crate::diagnostics::log(&format!("tray: taskbar kept focus after closing, gave focus back to {}: {restored}", class_name(previous)));
+            crate::diagnostics::log(&format!(
+                "tray: taskbar kept focus after closing, gave focus back to {}: {restored}",
+                class_name(previous)
+            ));
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -158,7 +208,12 @@ fn leave_taskbar_focus(flyout: HWND, open_count: u64) {
 
 fn open_with_shortcut(anchor: Option<(i32, i32)>) -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{VK_B, VK_LWIN, VK_RETURN};
-    send_keys(&[(VK_LWIN, false), (VK_B, false), (VK_B, true), (VK_LWIN, true)]);
+    send_keys(&[
+        (VK_LWIN, false),
+        (VK_B, false),
+        (VK_B, true),
+        (VK_LWIN, true),
+    ]);
 
     let mut focused = false;
     for _ in 0..60 {
@@ -204,16 +259,29 @@ impl HiddenUntilPlaced {
         }
         unsafe {
             SetWindowLongA(flyout, GWL_EXSTYLE, original_ex | WS_EX_LAYERED.0 as i32);
-            let _ = SetLayeredWindowAttributes(flyout, windows::Win32::Foundation::COLORREF(0), 0, LWA_ALPHA);
+            let _ = SetLayeredWindowAttributes(
+                flyout,
+                windows::Win32::Foundation::COLORREF(0),
+                0,
+                LWA_ALPHA,
+            );
         }
-        Some(Self { flyout, original_ex })
+        Some(Self {
+            flyout,
+            original_ex,
+        })
     }
 }
 
 impl Drop for HiddenUntilPlaced {
     fn drop(&mut self) {
         unsafe {
-            let _ = SetLayeredWindowAttributes(self.flyout, windows::Win32::Foundation::COLORREF(0), 255, LWA_ALPHA);
+            let _ = SetLayeredWindowAttributes(
+                self.flyout,
+                windows::Win32::Foundation::COLORREF(0),
+                255,
+                LWA_ALPHA,
+            );
             SetWindowLongA(self.flyout, GWL_EXSTYLE, self.original_ex);
         }
     }
@@ -221,13 +289,20 @@ impl Drop for HiddenUntilPlaced {
 
 fn describe_elements(automation: &IUIAutomation, root: &IUIAutomationElement) -> String {
     unsafe {
-        let Ok(condition) = automation.CreateTrueCondition() else { return "no condition".into() };
-        let Ok(all) = root.FindAll(TreeScope_Descendants, &condition) else { return "FindAll failed".into() };
+        let Ok(condition) = automation.CreateTrueCondition() else {
+            return "no condition".into();
+        };
+        let Ok(all) = root.FindAll(TreeScope_Descendants, &condition) else {
+            return "FindAll failed".into();
+        };
         let count = all.Length().unwrap_or(0);
         let mut parts = Vec::new();
         for i in 0..count.min(40) {
             if let Ok(el) = all.GetElement(i) {
-                let id = el.CurrentAutomationId().map(|s| s.to_string()).unwrap_or_default();
+                let id = el
+                    .CurrentAutomationId()
+                    .map(|s| s.to_string())
+                    .unwrap_or_default();
                 let name = el.CurrentName().map(|s| s.to_string()).unwrap_or_default();
                 parts.push(format!("{id}|{name}"));
             }
@@ -242,7 +317,10 @@ fn place_flyout(flyout: HWND, anchor: Option<(i32, i32)>) {
         let _ = GetCursorPos(&mut cursor);
         let (ax, ay) = anchor.unwrap_or((cursor.x, cursor.y - 4));
         let point = POINT { x: ax, y: ay };
-        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
         let _ = GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &mut mi);
         let work = mi.rcWork;
 
@@ -252,7 +330,9 @@ fn place_flyout(flyout: HWND, anchor: Option<(i32, i32)>) {
             for _ in 0..10 {
                 std::thread::sleep(std::time::Duration::from_millis(5));
                 let _ = GetWindowRect(flyout, &mut rect);
-                if rect.right - rect.left > 50 { break; }
+                if rect.right - rect.left > 50 {
+                    break;
+                }
             }
         }
         let (w, h) = if rect.right - rect.left > 50 {
@@ -263,8 +343,20 @@ fn place_flyout(flyout: HWND, anchor: Option<(i32, i32)>) {
 
         let x = (ax - w / 2).clamp(work.left + 8, (work.right - w - 8).max(work.left + 8));
         let below = ay + 10;
-        let y = if below + h <= work.bottom - 8 { below } else { (ay - h - 10).max(work.top + 8) };
-        let _ = SetWindowPos(flyout, Some(HWND_TOPMOST), x, y, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
+        let y = if below + h <= work.bottom - 8 {
+            below
+        } else {
+            (ay - h - 10).max(work.top + 8)
+        };
+        let _ = SetWindowPos(
+            flyout,
+            Some(HWND_TOPMOST),
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_SHOWWINDOW,
+        );
         let _ = SetForegroundWindow(flyout);
     }
 }
@@ -273,8 +365,12 @@ pub fn warm_up() {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
-    let Ok(_guard) = AUTOMATION_LOCK.try_lock() else { return };
-    let (Ok(tray), Ok(auto)) = (find_window(c"Shell_TrayWnd"), automation()) else { return };
+    let Ok(_guard) = AUTOMATION_LOCK.try_lock() else {
+        return;
+    };
+    let (Ok(tray), Ok(auto)) = (find_window(c"Shell_TrayWnd"), automation()) else {
+        return;
+    };
     if let Ok(root) = unsafe { auto.ElementFromHandle(tray) } {
         let _ = find_show_hidden_icons_button(&auto, &root);
     }
@@ -293,14 +389,21 @@ pub fn open_native_tray(anchor: Option<(i32, i32)>) {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
 
-    crate::diagnostics::log(&format!("tray: open requested, anchor={anchor:?}, flyout_open={}", FLYOUT_OPEN.load(Ordering::SeqCst)));
-    if let Some(flyout) = find_overflow_window().filter(|&w| unsafe { IsWindowVisible(w) }.as_bool()) {
+    crate::diagnostics::log(&format!(
+        "tray: open requested, anchor={anchor:?}, flyout_open={}",
+        FLYOUT_OPEN.load(Ordering::SeqCst)
+    ));
+    if let Some(flyout) =
+        find_overflow_window().filter(|&w| unsafe { IsWindowVisible(w) }.as_bool())
+    {
         if unsafe { GetForegroundWindow() } == flyout {
             use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
             send_keys(&[(VK_ESCAPE, false), (VK_ESCAPE, true)]);
             leave_taskbar_focus(flyout, OPEN_COUNT.load(Ordering::SeqCst));
         } else {
-            unsafe { let _ = ShowWindow(flyout, SW_HIDE); }
+            unsafe {
+                let _ = ShowWindow(flyout, SW_HIDE);
+            }
         }
         FLYOUT_OPEN.store(false, Ordering::SeqCst);
         return;
@@ -312,8 +415,12 @@ pub fn open_native_tray(anchor: Option<(i32, i32)>) {
     let _opening = OpeningFlag;
     OPEN_COUNT.fetch_add(1, Ordering::SeqCst);
     let previous = unsafe { GetForegroundWindow() };
-    let usable = !previous.0.is_null() && !taskbar_has_focus() && find_overflow_window() != Some(previous);
-    PREVIOUS_FOREGROUND.store(if usable { previous.0 as isize } else { 0 }, Ordering::SeqCst);
+    let usable =
+        !previous.0.is_null() && !taskbar_has_focus() && find_overflow_window() != Some(previous);
+    PREVIOUS_FOREGROUND.store(
+        if usable { previous.0 as isize } else { 0 },
+        Ordering::SeqCst,
+    );
 
     let waiting = std::time::Instant::now();
     let _guard = loop {
@@ -327,7 +434,10 @@ pub fn open_native_tray(anchor: Option<(i32, i32)>) {
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
     if waiting.elapsed().as_millis() >= 20 {
-        crate::diagnostics::log(&format!("tray: waited {}ms for another tray action to finish", waiting.elapsed().as_millis()));
+        crate::diagnostics::log(&format!(
+            "tray: waited {}ms for another tray action to finish",
+            waiting.elapsed().as_millis()
+        ));
     }
 
     let Ok(tray) = find_window(c"Shell_TrayWnd") else {
@@ -336,12 +446,22 @@ pub fn open_native_tray(anchor: Option<(i32, i32)>) {
     };
 
     let hidden = !unsafe { IsWindowVisible(tray) }.as_bool();
-    let was_hidden_by_gloom = hidden && crate::state::NATIVE_TASKBAR_HIDDEN.swap(false, Ordering::SeqCst);
+    let was_hidden_by_gloom =
+        hidden && crate::state::NATIVE_TASKBAR_HIDDEN.swap(false, Ordering::SeqCst);
     let original_ex = unsafe { GetWindowLongA(tray, GWL_EXSTYLE) };
     if hidden {
         unsafe {
-            SetWindowLongA(tray, GWL_EXSTYLE, original_ex | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32);
-            let _ = SetLayeredWindowAttributes(tray, windows::Win32::Foundation::COLORREF(0), 0, LWA_ALPHA);
+            SetWindowLongA(
+                tray,
+                GWL_EXSTYLE,
+                original_ex | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32,
+            );
+            let _ = SetLayeredWindowAttributes(
+                tray,
+                windows::Win32::Foundation::COLORREF(0),
+                0,
+                LWA_ALPHA,
+            );
             let _ = ShowWindow(tray, SW_SHOWNA);
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -354,7 +474,10 @@ pub fn open_native_tray(anchor: Option<(i32, i32)>) {
             if let Ok(root) = unsafe { auto.ElementFromHandle(tray) } {
                 let button = find_show_hidden_icons_button(&auto, &root);
                 if button.is_none() {
-                    crate::diagnostics::log(&format!("tray: hidden icons button not found: {}", describe_elements(&auto, &root)));
+                    crate::diagnostics::log(&format!(
+                        "tray: hidden icons button not found: {}",
+                        describe_elements(&auto, &root)
+                    ));
                 }
                 if let Some(button) = button {
                     if invoke_element(&button) {
@@ -393,7 +516,15 @@ pub fn open_native_tray(anchor: Option<(i32, i32)>) {
             match find_overflow_window().filter(|&w| unsafe { IsWindowVisible(w) }.as_bool()) {
                 Some(flyout) => unsafe {
                     if flyout_owns_focus() {
-                        let _ = SetWindowPos(flyout, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                        let _ = SetWindowPos(
+                            flyout,
+                            Some(HWND_TOPMOST),
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                        );
                     }
                 },
                 None => {
@@ -434,7 +565,9 @@ pub fn schedule_taskbar_layout_refresh() {
     }
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_millis(2500));
-        let Ok(_guard) = AUTOMATION_LOCK.try_lock() else { return };
+        let Ok(_guard) = AUTOMATION_LOCK.try_lock() else {
+            return;
+        };
         if !crate::state::NATIVE_TASKBAR_HIDDEN.swap(false, Ordering::SeqCst) {
             return;
         }
@@ -446,8 +579,17 @@ pub fn schedule_taskbar_layout_refresh() {
             .collect();
         for &(hwnd, ex) in &originals {
             unsafe {
-                SetWindowLongA(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32);
-                let _ = SetLayeredWindowAttributes(hwnd, windows::Win32::Foundation::COLORREF(0), 0, LWA_ALPHA);
+                SetWindowLongA(
+                    hwnd,
+                    GWL_EXSTYLE,
+                    ex | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32,
+                );
+                let _ = SetLayeredWindowAttributes(
+                    hwnd,
+                    windows::Win32::Foundation::COLORREF(0),
+                    0,
+                    LWA_ALPHA,
+                );
                 let _ = ShowWindow(hwnd, SW_SHOWNA);
             }
         }
@@ -462,4 +604,3 @@ pub fn schedule_taskbar_layout_refresh() {
         crate::state::NATIVE_TASKBAR_HIDDEN.store(true, Ordering::SeqCst);
     });
 }
-

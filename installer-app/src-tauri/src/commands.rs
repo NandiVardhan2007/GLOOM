@@ -61,7 +61,10 @@ pub fn relaunch_elevated(
     all_users: bool,
     desktop_shortcut: bool,
 ) -> Result<(), String> {
-    let mut args = vec![format!("--install-dir=\"{}\"", install_dir), "--auto-install".to_string()];
+    let mut args = vec![
+        format!("--install-dir=\"{}\"", install_dir),
+        "--auto-install".to_string(),
+    ];
     if all_users {
         args.push("--all-users".to_string());
     }
@@ -93,6 +96,92 @@ fn dir_size_kb(dir: &std::path::Path) -> u32 {
     (total / 1024) as u32
 }
 
+fn remove_legacy_shortcuts(all_users: bool) {
+    let programs = crate::known_folders::start_menu_programs_dir(all_users);
+    let desktop = crate::known_folders::desktop_dir(all_users);
+    if let Some(start_menu) = crate::known_folders::legacy_start_menu_dir(all_users) {
+        for name in [
+            "GLOOM Dynamic Island.lnk",
+            "Uninstall GLOOM Dynamic Island.lnk",
+        ] {
+            let _ = std::fs::remove_file(start_menu.join(name));
+        }
+    }
+
+    if let Some(programs) = programs {
+        let legacy_group = programs.join("GLOOM Dynamic Island");
+        for folder in [&programs, &legacy_group] {
+            for name in [
+                "GLOOM Dynamic Island.lnk",
+                "Uninstall GLOOM Dynamic Island.lnk",
+            ] {
+                let _ = std::fs::remove_file(folder.join(name));
+            }
+        }
+        if std::fs::read_dir(&legacy_group).is_ok_and(|mut entries| entries.next().is_none()) {
+            let _ = std::fs::remove_dir(legacy_group);
+        }
+    }
+
+    if let Some(desktop) = desktop {
+        for name in [
+            "GLOOM Dynamic Island.lnk",
+            "Uninstall GLOOM Dynamic Island.lnk",
+        ] {
+            let _ = std::fs::remove_file(desktop.join(name));
+        }
+    }
+
+    for env in ["APPDATA", "PROGRAMDATA"] {
+        if let Some(root) = std::env::var_os(env).map(std::path::PathBuf::from) {
+            let startup = root.join("Microsoft/Windows/Start Menu/Programs/Startup");
+            for name in [
+                "GLOOM Dynamic Island.lnk",
+                "Uninstall GLOOM Dynamic Island.lnk",
+            ] {
+                let _ = std::fs::remove_file(startup.join(name));
+            }
+        }
+    }
+}
+
+fn schedule_updater_installer_cleanup() {
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    if !crate::state::parse_launch_args().cleanup_self {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Ok(temp_dir) = std::env::temp_dir().canonicalize() else {
+        return;
+    };
+    let Ok(parent) = exe
+        .parent()
+        .unwrap_or(std::path::Path::new(""))
+        .canonicalize()
+    else {
+        return;
+    };
+    let name = exe.file_name().and_then(|name| name.to_str()).unwrap_or("");
+    if parent != temp_dir || !name.starts_with("GLOOM-Setup-Update-") || !name.ends_with(".exe") {
+        return;
+    }
+    let path = exe.to_string_lossy().replace('\'', "''");
+    let command = format!(
+        "Wait-Process -Id {} -ErrorAction SilentlyContinue; Remove-Item -LiteralPath '{}' -Force -ErrorAction SilentlyContinue",
+        std::process::id(),
+        path
+    );
+    let _ = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &command])
+        .current_dir(temp_dir)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+}
+
 #[tauri::command]
 pub async fn start_install(
     app: tauri::AppHandle,
@@ -108,14 +197,20 @@ pub async fn start_install(
     }
 
     let install_path = std::path::PathBuf::from(&install_dir);
+    let _install_lock = crate::payload::acquire_install_lock(&install_path)?;
 
     let app_extract = app.clone();
     let install_path_extract = install_path.clone();
+    let wait_pid = crate::state::parse_launch_args().wait_pid;
     tauri::async_runtime::spawn_blocking(move || {
-        crate::payload::extract(&install_path_extract, |p, msg| {
+        crate::payload::install(&install_path_extract, wait_pid, |p, _msg| {
             let _ = app_extract.emit(
                 "install-progress",
-                ProgressEvent { stage: "extracting".into(), percent: p * 0.7, message: msg.to_string() },
+                ProgressEvent {
+                    stage: "extracting".into(),
+                    percent: p * 0.7,
+                    message: "Extracting and verifying GLOOM...".into(),
+                },
             );
         })
     })
@@ -124,7 +219,11 @@ pub async fn start_install(
 
     let _ = app.emit(
         "install-progress",
-        ProgressEvent { stage: "shortcuts".into(), percent: 0.75, message: "Creating shortcuts...".into() },
+        ProgressEvent {
+            stage: "shortcuts".into(),
+            percent: 0.75,
+            message: "Creating shortcuts...".into(),
+        },
     );
 
     let exe_path = crate::payload::app_exe_path(&install_path);
@@ -143,16 +242,25 @@ pub async fn start_install(
 
     let _ = app.emit(
         "install-progress",
-        ProgressEvent { stage: "registry".into(), percent: 0.88, message: "Registering with Windows...".into() },
+        ProgressEvent {
+            stage: "registry".into(),
+            percent: 0.88,
+            message: "Registering with Windows...".into(),
+        },
     );
 
     let self_exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let _ = std::fs::copy(&self_exe, &uninstall_exe);
+    std::fs::copy(&self_exe, &uninstall_exe).map_err(|e| {
+        format!("GLOOM was installed, but the uninstaller could not be copied: {e}")
+    })?;
 
-    let _ = std::fs::write(
+    std::fs::write(
         install_path.join(".install-scope"),
         if all_users { "all-users" } else { "user" },
-    );
+    )
+    .map_err(|e| {
+        format!("GLOOM was installed, but its install scope could not be recorded: {e}")
+    })?;
 
     let size_kb = dir_size_kb(&install_path);
     let uninstall_string = format!("\"{}\" --uninstall", uninstall_exe.to_string_lossy());
@@ -169,12 +277,19 @@ pub async fn start_install(
     };
     crate::registry::write_uninstall_entry(all_users, &info)
         .map_err(|e| format!("Files were installed, but registering with Windows failed: {e}. Try running the installer as Administrator."))?;
+    crate::registry::remove_legacy_entries(all_users);
+    remove_legacy_shortcuts(all_users);
 
     run_agent_hooks(&exe_path, "install-hooks");
+    schedule_updater_installer_cleanup();
 
     let _ = app.emit(
         "install-progress",
-        ProgressEvent { stage: "done".into(), percent: 1.0, message: "Done".into() },
+        ProgressEvent {
+            stage: "done".into(),
+            percent: 1.0,
+            message: "Done".into(),
+        },
     );
 
     Ok(exe_path.to_string_lossy().to_string())
@@ -191,25 +306,33 @@ pub fn run_agent_hooks(exe: &std::path::Path, action: &str) {
 #[tauri::command]
 pub fn launch_app(exe_path: String) -> Result<(), String> {
     if crate::elevate::is_elevated() {
-        std::process::Command::new("explorer.exe").arg(&exe_path).spawn().map_err(|e| e.to_string())?;
+        std::process::Command::new("explorer.exe")
+            .arg(&exe_path)
+            .spawn()
+            .map_err(|e| e.to_string())?;
     } else {
-        std::process::Command::new(&exe_path).spawn().map_err(|e| e.to_string())?;
+        std::process::Command::new(&exe_path)
+            .spawn()
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
 #[tauri::command]
 pub fn open_install_folder(path: String) -> Result<(), String> {
-    std::process::Command::new("explorer").arg(&path).spawn().map_err(|e| e.to_string())?;
+    std::process::Command::new("explorer")
+        .arg(&path)
+        .spawn()
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 #[tauri::command]
 pub fn open_url(url: String) -> Result<(), String> {
     unsafe {
+        use windows::core::PCWSTR;
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        use windows::core::PCWSTR;
 
         let open_w: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
         let url_w: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
@@ -224,7 +347,10 @@ pub fn open_url(url: String) -> Result<(), String> {
         );
 
         if (result.0 as isize) <= 32 {
-            return Err(format!("Could not open browser (error {})", result.0 as isize));
+            return Err(format!(
+                "Could not open browser (error {})",
+                result.0 as isize
+            ));
         }
     }
     Ok(())
@@ -235,7 +361,10 @@ fn install_is_all_users(install_dir: &std::path::Path) -> bool {
         return scope.trim() == "all-users";
     }
     crate::known_folders::program_files_dir().is_some_and(|pf| {
-        install_dir.to_string_lossy().to_lowercase().starts_with(&pf.to_string_lossy().to_lowercase())
+        install_dir
+            .to_string_lossy()
+            .to_lowercase()
+            .starts_with(&pf.to_string_lossy().to_lowercase())
     })
 }
 
@@ -246,40 +375,70 @@ pub async fn start_uninstall(app: tauri::AppHandle) -> Result<(), String> {
 
     let all_users_install = install_is_all_users(&install_dir);
     if all_users_install && !crate::elevate::is_elevated() {
-        crate::elevate::relaunch_elevated(&["--uninstall".to_string(), "--auto-uninstall".to_string()])
-            .map_err(|_| "Uninstalling an all-users install needs administrator permission.".to_string())?;
+        crate::elevate::relaunch_elevated(&[
+            "--uninstall".to_string(),
+            "--auto-uninstall".to_string(),
+        ])
+        .map_err(|_| {
+            "Uninstalling an all-users install needs administrator permission.".to_string()
+        })?;
         app.exit(0);
         return Ok(());
     }
 
+    let _install_lock = crate::payload::acquire_install_lock(&install_dir)?;
+
     let _ = app.emit(
         "uninstall-progress",
-        ProgressEvent { stage: "removing".into(), percent: 0.3, message: "Removing shortcuts...".into() },
+        ProgressEvent {
+            stage: "removing".into(),
+            percent: 0.3,
+            message: "Removing shortcuts...".into(),
+        },
     );
 
     let mut shortcuts = Vec::new();
     for all_users in [false, true] {
         if let Some(dir) = crate::known_folders::start_menu_programs_dir(all_users) {
             shortcuts.push(dir.join("GLOOM.lnk"));
+            shortcuts.push(dir.join("GLOOM Dynamic Island/GLOOM Dynamic Island.lnk"));
+            shortcuts.push(dir.join("GLOOM Dynamic Island/Uninstall GLOOM Dynamic Island.lnk"));
+            shortcuts.push(dir.join("GLOOM Dynamic Island.lnk"));
         }
         if let Some(dir) = crate::known_folders::legacy_start_menu_dir(all_users) {
             shortcuts.push(dir.join("GLOOM.lnk"));
+            shortcuts.push(dir.join("GLOOM Dynamic Island.lnk"));
         }
         if let Some(dir) = crate::known_folders::desktop_dir(all_users) {
             shortcuts.push(dir.join("GLOOM.lnk"));
+            shortcuts.push(dir.join("GLOOM Dynamic Island.lnk"));
+        }
+    }
+    if let Some(dir) = crate::known_folders::start_menu_programs_dir(all_users_install) {
+        let legacy_group = dir.join("GLOOM Dynamic Island");
+        if std::fs::read_dir(&legacy_group).is_ok_and(|mut entries| entries.next().is_none()) {
+            let _ = std::fs::remove_dir(legacy_group);
         }
     }
 
     let _ = app.emit(
         "uninstall-progress",
-        ProgressEvent { stage: "removing".into(), percent: 0.6, message: "Removing registry entries...".into() },
+        ProgressEvent {
+            stage: "removing".into(),
+            percent: 0.6,
+            message: "Removing registry entries...".into(),
+        },
     );
 
     crate::uninstall::uninstall(&install_dir, all_users_install, &shortcuts)?;
 
     let _ = app.emit(
         "uninstall-progress",
-        ProgressEvent { stage: "done".into(), percent: 1.0, message: "Done".into() },
+        ProgressEvent {
+            stage: "done".into(),
+            percent: 1.0,
+            message: "Done".into(),
+        },
     );
 
     Ok(())

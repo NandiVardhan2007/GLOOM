@@ -41,17 +41,18 @@ pub fn set_window_region(window: Window, rects: Vec<IntRect>) {
         return;
     };
     let scale = window.scale_factor().unwrap_or(1.0);
-    // A region on a window that isn't layered turns its transparent pixels
-    // opaque (see set_click_through). Make sure it's layered before the region
-    // lands, keeping whatever click-through state it has.
-    let click_through = unsafe {
+    // Region clipping relies on the same layered style Tauri uses for a
+    // transparent window. Preserve WS_EX_TRANSPARENT (click-through) if set.
+    unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{
-            GetWindowLongPtrW, GWL_EXSTYLE, WS_EX_TRANSPARENT,
+            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED,
         };
-        GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 != 0
-    };
-    crate::utils::set_click_through(hwnd, click_through);
-    crate::utils::sanitize_window_style(hwnd);
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as usize;
+        let layered = style | WS_EX_LAYERED.0 as usize;
+        if style != layered {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, layered as isize);
+        }
+    }
     unsafe {
         let region = CreateRectRgn(0, 0, 0, 0);
         for rect in physical_rects(&rects, scale) {

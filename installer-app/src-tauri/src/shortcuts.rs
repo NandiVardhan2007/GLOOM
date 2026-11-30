@@ -1,7 +1,7 @@
 use std::path::Path;
+use windows::core::{Interface, PCWSTR};
 use windows::Win32::System::Com::{CoCreateInstance, IPersistFile, CLSCTX_ALL};
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
-use windows::core::{Interface, PCWSTR};
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()

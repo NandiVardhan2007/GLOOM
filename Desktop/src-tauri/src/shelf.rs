@@ -109,7 +109,11 @@ impl ShelfDropTarget {
 
     fn emit_dock_over(&self, pt: &POINTL) {
         let point = unsafe { self.client_point(pt) };
-        let _ = self.app.emit_to(self.label.as_str(), "dock-file-drag", serde_json::json!({ "x": point.x, "y": point.y }));
+        let _ = self.app.emit_to(
+            self.label.as_str(),
+            "dock-file-drag",
+            serde_json::json!({ "x": point.x, "y": point.y }),
+        );
     }
 
     unsafe fn client_point(&self, pt: &POINTL) -> POINT {
@@ -140,7 +144,11 @@ impl IDropTarget_Impl for ShelfDropTarget_Impl {
                 .is_some();
             unsafe {
                 *self.enter_valid.get() = has_files;
-                *self.cursor_effect.get() = if has_files { DROPEFFECT_COPY } else { DROPEFFECT_NONE };
+                *self.cursor_effect.get() = if has_files {
+                    DROPEFFECT_COPY
+                } else {
+                    DROPEFFECT_NONE
+                };
                 *effect = *self.cursor_effect.get();
             }
             if has_files {
@@ -202,13 +210,18 @@ impl IDropTarget_Impl for ShelfDropTarget_Impl {
         if self.dock {
             if unsafe { *self.enter_valid.get() } {
                 unsafe { *self.enter_valid.get() = false };
-                let _ = self.app.emit_to(self.label.as_str(), "dock-file-drag-end", ());
+                let _ = self
+                    .app
+                    .emit_to(self.label.as_str(), "dock-file-drag-end", ());
             }
             return Ok(());
         }
         if unsafe { *self.enter_valid.get() } {
             unsafe { *self.enter_valid.get() = false };
-            let _ = self.app.emit("shelf-drag-leave", serde_json::json!({ "label": self.label }));
+            let _ = self.app.emit(
+                "shelf-drag-leave",
+                serde_json::json!({ "label": self.label }),
+            );
         }
         Ok(())
     }
@@ -225,7 +238,9 @@ impl IDropTarget_Impl for ShelfDropTarget_Impl {
                 *self.enter_valid.get() = false;
                 *effect = DROPEFFECT_NONE;
             }
-            let _ = self.app.emit_to(self.label.as_str(), "dock-file-drag-end", ());
+            let _ = self
+                .app
+                .emit_to(self.label.as_str(), "dock-file-drag-end", ());
             return Ok(());
         }
         if unsafe { *self.enter_valid.get() } {
@@ -235,15 +250,17 @@ impl IDropTarget_Impl for ShelfDropTarget_Impl {
                 .and_then(|data| unsafe { ShelfDropTarget::extract(data) });
             match payload {
                 Some(DragPayload::Files(paths, hdrop)) => {
-                    let _ = self
-                        .app
-                        .emit("shelf-drag-drop", serde_json::json!({ "label": self.label, "paths": paths }));
+                    let _ = self.app.emit(
+                        "shelf-drag-drop",
+                        serde_json::json!({ "label": self.label, "paths": paths }),
+                    );
                     unsafe { DragFinish(hdrop) };
                 }
                 Some(DragPayload::Text(text)) => {
-                    let _ = self
-                        .app
-                        .emit("shelf-drag-drop", serde_json::json!({ "label": self.label, "text": text }));
+                    let _ = self.app.emit(
+                        "shelf-drag-drop",
+                        serde_json::json!({ "label": self.label, "text": text }),
+                    );
                 }
                 None => {}
             }
@@ -274,9 +291,18 @@ pub fn setup(app: &AppHandle) {
         let Ok(hwnd) = win.hwnd() else { continue };
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let mut ctx = Ctx { app: app.clone(), label, dock, targets: Vec::new() };
+            let mut ctx = Ctx {
+                app: app.clone(),
+                label,
+                dock,
+                targets: Vec::new(),
+            };
             inject(hwnd, app, &ctx.label, dock, &mut ctx.targets);
-            let _ = EnumChildWindows(Some(hwnd), Some(child_proc), LPARAM(&mut ctx as *mut Ctx as isize));
+            let _ = EnumChildWindows(
+                Some(hwnd),
+                Some(child_proc),
+                LPARAM(&mut ctx as *mut Ctx as isize),
+            );
             all_targets.append(&mut ctx.targets);
         }
     }

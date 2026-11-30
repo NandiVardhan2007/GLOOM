@@ -32,6 +32,20 @@ def stamp_cargo(version: str) -> None:
                 break
 
 
+def stamp_cargo_lock(relative: str, package_name: str, version: str) -> None:
+    path = ROOT / relative
+    if not path.exists():
+        return
+    text = path.read_text(encoding="utf-8")
+    pattern = re.compile(
+        rf'(?m)(\[\[package\]\]\r?\nname = "{re.escape(package_name)}"\r?\nversion = ")[^"]*(")'
+    )
+    text, count = pattern.subn(rf"\g<1>{version}\g<2>", text, count=1)
+    if count != 1:
+        raise SystemExit(f"Could not update {package_name} in {relative}")
+    path.write_text(text, encoding="utf-8")
+
+
 def stamp_json(relative: str, version: str) -> None:
     path = ROOT / relative
     if not path.exists():
@@ -98,6 +112,8 @@ def main() -> int:
     version_code = compute_version_code(version, explicit_code)
 
     stamp_cargo(version)
+    stamp_cargo_lock("Desktop/src-tauri/Cargo.lock", "gloom", version)
+    stamp_cargo_lock("installer-app/src-tauri/Cargo.lock", "gloom-installer", version)
     stamp_json("Desktop/src-tauri/tauri.conf.json", version)
     stamp_json("Desktop/package.json", version)
     stamp_json("installer-app/src-tauri/tauri.conf.json", version)

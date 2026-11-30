@@ -18,7 +18,9 @@ const MAX_BYTES: usize = 15 * 1024 * 1024;
 const MAX_LINKS: usize = 12;
 const MAX_OCCURRENCES: u16 = 1500;
 const DAY_MS: i64 = 86_400_000;
-const PALETTE: [&str; 6] = ["#4285f4", "#ea4335", "#34a853", "#fbbc04", "#a142f4", "#ff7a59"];
+const PALETTE: [&str; 6] = [
+    "#4285f4", "#ea4335", "#34a853", "#fbbc04", "#a142f4", "#ff7a59",
+];
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct LinkMeta {
@@ -76,7 +78,11 @@ fn detect(url: &Url) -> (&'static str, &'static str) {
         ("google", "Google Calendar")
     } else if on("icloud.com") {
         ("icloud", "iCloud")
-    } else if on("outlook.live.com") || on("outlook.office365.com") || on("outlook.office.com") || on("outlook.com") {
+    } else if on("outlook.live.com")
+        || on("outlook.office365.com")
+        || on("outlook.office.com")
+        || on("outlook.com")
+    {
         ("outlook", "Outlook")
     } else if on("proton.me") || on("protonmail.com") {
         ("proton", "Proton Calendar")
@@ -102,18 +108,25 @@ fn normalize_link(raw: &str) -> Result<Url, String> {
         trimmed.to_string()
     };
     text = text.replace(' ', "");
-    let mut url = Url::parse(&text).map_err(|_| "That doesn't look like a valid link.".to_string())?;
+    let mut url =
+        Url::parse(&text).map_err(|_| "That doesn't look like a valid link.".to_string())?;
     if url.scheme() != "https" && url.scheme() != "http" {
         return Err("Only http, https and webcal links are supported.".to_string());
     }
     const SHARE_PAGE: &str = "/apps/calendar/p/";
     if let Some(at) = url.path().find(SHARE_PAGE) {
         let path = url.path().to_string();
-        let token = path[at + SHARE_PAGE.len()..].split('/').next().unwrap_or("");
+        let token = path[at + SHARE_PAGE.len()..]
+            .split('/')
+            .next()
+            .unwrap_or("");
         if !token.is_empty() {
             let base = &path[..at];
             let base = base.strip_suffix("/index.php").unwrap_or(base);
-            url.set_path(&format!("{}/remote.php/dav/public-calendars/{}", base, token));
+            url.set_path(&format!(
+                "{}/remote.php/dav/public-calendars/{}",
+                base, token
+            ));
             url.set_query(Some("export"));
         }
     }
@@ -126,11 +139,18 @@ fn normalize_link(raw: &str) -> Result<Url, String> {
 fn problem_with(url: &Url) -> Option<String> {
     let host = url.host_str().unwrap_or("");
     let path = url.path();
-    if host.ends_with("google.com") && (path.starts_with("/calendar/embed") || path.starts_with("/calendar/u/") || path.starts_with("/calendar/r")) {
+    if host.ends_with("google.com")
+        && (path.starts_with("/calendar/embed")
+            || path.starts_with("/calendar/u/")
+            || path.starts_with("/calendar/r"))
+    {
         return Some("That's the Google Calendar web page. Use the \"Secret address in iCal format\" from the calendar's settings instead.".to_string());
     }
     if host.ends_with("outlook.live.com") && path.starts_with("/calendar") {
-        return Some("That's the Outlook web page. Publish the calendar and copy its ICS link instead.".to_string());
+        return Some(
+            "That's the Outlook web page. Publish the calendar and copy its ICS link instead."
+                .to_string(),
+        );
     }
     if host.ends_with("icloud.com") && path.starts_with("/calendar") {
         return Some("That's the iCloud web page. Share the calendar as a Public Calendar and copy that link instead.".to_string());
@@ -172,11 +192,23 @@ async fn download(url: &Url) -> Result<String, String> {
     let status = resp.status();
     match status.as_u16() {
         200..=299 => {}
-        401 | 403 => return Err("The link was rejected. It may have been turned off or regenerated.".to_string()),
-        404 | 410 => return Err("That link doesn't exist anymore. Create a new one and add it again.".to_string()),
+        401 | 403 => {
+            return Err(
+                "The link was rejected. It may have been turned off or regenerated.".to_string(),
+            )
+        }
+        404 | 410 => {
+            return Err(
+                "That link doesn't exist anymore. Create a new one and add it again.".to_string(),
+            )
+        }
         code => return Err(format!("The server answered {}.", code)),
     }
-    if resp.content_length().map(|n| n as usize > MAX_BYTES).unwrap_or(false) {
+    if resp
+        .content_length()
+        .map(|n| n as usize > MAX_BYTES)
+        .unwrap_or(false)
+    {
         return Err("That calendar file is too large.".to_string());
     }
     let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
@@ -185,7 +217,10 @@ async fn download(url: &Url) -> Result<String, String> {
     }
     let text = String::from_utf8_lossy(&bytes).into_owned();
     if !text.contains("BEGIN:VCALENDAR") {
-        return Err("That link didn't return a calendar file. Use the .ics / iCal link, not a web page.".to_string());
+        return Err(
+            "That link didn't return a calendar file. Use the .ics / iCal link, not a web page."
+                .to_string(),
+        );
     }
     Ok(text)
 }
@@ -216,11 +251,16 @@ fn parse_components(ics: &str) -> Vec<Raw> {
     let mut in_alarm = false;
 
     for line in unfold(ics) {
-        let Some((head, value)) = line.split_once(':') else { continue };
+        let Some((head, value)) = line.split_once(':') else {
+            continue;
+        };
         let mut parts = head.split(';');
         let name = parts.next().unwrap_or("").to_ascii_uppercase();
         let params = parts.collect::<Vec<_>>().join(";");
-        let prop = || Prop { params: params.clone(), value: value.trim().to_string() };
+        let prop = || Prop {
+            params: params.clone(),
+            value: value.trim().to_string(),
+        };
 
         match (name.as_str(), value.trim()) {
             ("BEGIN", "VEVENT") => current = Some(Raw::default()),
@@ -237,7 +277,9 @@ fn parse_components(ics: &str) -> Vec<Raw> {
                     match name.as_str() {
                         "UID" => raw.uid = value.trim().to_string(),
                         "SUMMARY" => raw.summary = unescape(value),
-                        "LOCATION" => raw.location = Some(unescape(value)).filter(|l| !l.trim().is_empty()),
+                        "LOCATION" => {
+                            raw.location = Some(unescape(value)).filter(|l| !l.trim().is_empty())
+                        }
                         "STATUS" => raw.status = value.trim().to_ascii_uppercase(),
                         "DTSTART" => raw.start = Some(prop()),
                         "DTEND" => raw.end = Some(prop()),
@@ -310,7 +352,10 @@ fn windows_zone(name: &str) -> Option<&'static str> {
         ("E. South America Standard Time", "America/Sao_Paulo"),
         ("Argentina Standard Time", "America/Argentina/Buenos_Aires"),
     ];
-    ZONES.iter().find(|(win, _)| win.eq_ignore_ascii_case(name)).map(|(_, iana)| *iana)
+    ZONES
+        .iter()
+        .find(|(win, _)| win.eq_ignore_ascii_case(name))
+        .map(|(_, iana)| *iana)
 }
 
 fn resolve_tzid(tzid: &str) -> Option<chrono_tz::Tz> {
@@ -332,7 +377,9 @@ fn resolve_tzid(tzid: &str) -> Option<chrono_tz::Tz> {
 fn param(params: &str, key: &str) -> Option<String> {
     params.split(';').find_map(|p| {
         let (k, v) = p.split_once('=')?;
-        k.trim().eq_ignore_ascii_case(key).then(|| v.trim().trim_matches('"').to_string())
+        k.trim()
+            .eq_ignore_ascii_case(key)
+            .then(|| v.trim().trim_matches('"').to_string())
     })
 }
 
@@ -345,7 +392,9 @@ fn when(prop: &Prop) -> Option<(i64, bool)> {
     let value = prop.value.trim();
     if is_date_only(prop) {
         let date = NaiveDate::parse_from_str(value, "%Y%m%d").ok()?;
-        let local = Local.from_local_datetime(&date.and_hms_opt(0, 0, 0)?).earliest()?;
+        let local = Local
+            .from_local_datetime(&date.and_hms_opt(0, 0, 0)?)
+            .earliest()?;
         return Some((local.timestamp_millis(), true));
     }
     if let Some(utc) = value.strip_suffix('Z') {
@@ -354,8 +403,14 @@ fn when(prop: &Prop) -> Option<(i64, bool)> {
     }
     let naive = NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%S").ok()?;
     let ms = match param(&prop.params, "TZID").and_then(|t| resolve_tzid(&t)) {
-        Some(zone) => zone.from_local_datetime(&naive).earliest()?.timestamp_millis(),
-        None => Local.from_local_datetime(&naive).earliest()?.timestamp_millis(),
+        Some(zone) => zone
+            .from_local_datetime(&naive)
+            .earliest()?
+            .timestamp_millis(),
+        None => Local
+            .from_local_datetime(&naive)
+            .earliest()?
+            .timestamp_millis(),
     };
     Some((ms, false))
 }
@@ -404,7 +459,13 @@ fn date_line(name: &str, prop: &Prop, all_day: bool) -> String {
     if all_day {
         let floating: Vec<String> = value
             .split(',')
-            .map(|v| if v.len() == 8 { format!("{}T000000", v) } else { v.trim_end_matches('Z').to_string() })
+            .map(|v| {
+                if v.len() == 8 {
+                    format!("{}T000000", v)
+                } else {
+                    v.trim_end_matches('Z').to_string()
+                }
+            })
             .collect();
         return format!("{}:{}", name, floating.join(","));
     }
@@ -424,7 +485,11 @@ fn normalize_rrule(rule: &str, all_day: bool) -> String {
             match upper.strip_prefix("UNTIL=") {
                 Some(until) if all_day => {
                     let base = until.trim_end_matches('Z');
-                    if base.len() == 8 { format!("UNTIL={}T235959", base) } else { format!("UNTIL={}", base) }
+                    if base.len() == 8 {
+                        format!("UNTIL={}T235959", base)
+                    } else {
+                        format!("UNTIL={}", base)
+                    }
                 }
                 Some(until) if until.len() == 8 => format!("UNTIL={}T235959Z", until),
                 Some(until) if !until.ends_with('Z') => format!("UNTIL={}Z", until),
@@ -435,13 +500,25 @@ fn normalize_rrule(rule: &str, all_day: bool) -> String {
         .join(";")
 }
 
-fn occurrences(raw: &Raw, start: &Prop, start_ms: i64, all_day: bool, duration: i64, from: i64, to: i64) -> Vec<i64> {
+fn occurrences(
+    raw: &Raw,
+    start: &Prop,
+    start_ms: i64,
+    all_day: bool,
+    duration: i64,
+    from: i64,
+    to: i64,
+) -> Vec<i64> {
     let single = || vec![start_ms];
     if raw.rrules.is_empty() {
         return single();
     }
     let mut lines = vec![date_line("DTSTART", start, all_day)];
-    lines.extend(raw.rrules.iter().map(|r| format!("RRULE:{}", normalize_rrule(r, all_day))));
+    lines.extend(
+        raw.rrules
+            .iter()
+            .map(|r| format!("RRULE:{}", normalize_rrule(r, all_day))),
+    );
     lines.extend(raw.exdates.iter().map(|p| date_line("EXDATE", p, all_day)));
 
     let set = match RRuleSet::from_str(&lines.join("\n")) {
@@ -450,8 +527,14 @@ fn occurrences(raw: &Raw, start: &Prop, start_ms: i64, all_day: bool, duration: 
             return single();
         }
     };
-    let bound = |ms: i64| Utc.timestamp_millis_opt(ms).single().map(|d| d.with_timezone(&RTz::UTC));
-    let (Some(after), Some(before)) = (bound(from - duration), bound(to)) else { return single() };
+    let bound = |ms: i64| {
+        Utc.timestamp_millis_opt(ms)
+            .single()
+            .map(|d| d.with_timezone(&RTz::UTC))
+    };
+    let (Some(after), Some(before)) = (bound(from - duration), bound(to)) else {
+        return single();
+    };
     set.after(after)
         .before(before)
         .all(MAX_OCCURRENCES)
@@ -461,7 +544,13 @@ fn occurrences(raw: &Raw, start: &Prop, start_ms: i64, all_day: bool, duration: 
         .collect()
 }
 
-pub fn events_from_ics(ics: &str, calendar: &str, color: &Option<String>, from: i64, to: i64) -> Vec<CalEvent> {
+pub fn events_from_ics(
+    ics: &str,
+    calendar: &str,
+    color: &Option<String>,
+    from: i64,
+    to: i64,
+) -> Vec<CalEvent> {
     let components = parse_components(ics);
 
     let mut replaced: HashSet<(String, i64)> = HashSet::new();
@@ -476,8 +565,12 @@ pub fn events_from_ics(ics: &str, calendar: &str, color: &Option<String>, from: 
         if raw.status == "CANCELLED" {
             continue;
         }
-        let Some(start_prop) = raw.start.as_ref() else { continue };
-        let Some((start_ms, all_day)) = when(start_prop) else { continue };
+        let Some(start_prop) = raw.start.as_ref() else {
+            continue;
+        };
+        let Some((start_ms, all_day)) = when(start_prop) else {
+            continue;
+        };
         let duration = duration_of(raw, start_ms, all_day);
 
         let starts = if raw.recurrence_id.is_some() {
@@ -497,7 +590,11 @@ pub fn events_from_ics(ics: &str, calendar: &str, color: &Option<String>, from: 
                     uid: raw.uid.clone(),
                     calendar: calendar.to_string(),
                     color: color.clone(),
-                    title: if title.is_empty() { "(No title)".to_string() } else { title.to_string() },
+                    title: if title.is_empty() {
+                        "(No title)".to_string()
+                    } else {
+                        title.to_string()
+                    },
                     location: raw.location.clone(),
                     all_day,
                     start,
@@ -521,19 +618,26 @@ fn window() -> (i64, i64) {
 async fn load_events(url: &Url, name: String, color: String) -> Result<Vec<CalEvent>, String> {
     let text = download(url).await?;
     let (from, to) = window();
-    tauri::async_runtime::spawn_blocking(move || events_from_ics(&text, &name, &Some(color), from, to))
-        .await
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        events_from_ics(&text, &name, &Some(color), from, to)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 pub async fn fetch_link(_app: &AppHandle, meta: &LinkMeta) -> Result<Vec<CalEvent>, String> {
-    let saved = saved_url(&meta.id).ok_or_else(|| "The saved link is missing. Remove it and add it again.".to_string())?;
+    let saved = saved_url(&meta.id)
+        .ok_or_else(|| "The saved link is missing. Remove it and add it again.".to_string())?;
     let url = normalize_link(&saved)?;
     load_events(&url, meta.name.clone(), color_for(&meta.id)).await
 }
 
 #[tauri::command]
-pub async fn ics_add_link(app: AppHandle, url: String, name: String) -> Result<calendar_sync::CalendarState, String> {
+pub async fn ics_add_link(
+    app: AppHandle,
+    url: String,
+    name: String,
+) -> Result<calendar_sync::CalendarState, String> {
     let mut links = list_links(&app);
     if links.len() >= MAX_LINKS {
         return Err(format!("You can add up to {} calendar links.", MAX_LINKS));
@@ -542,26 +646,45 @@ pub async fn ics_add_link(app: AppHandle, url: String, name: String) -> Result<c
     if let Some(problem) = problem_with(&parsed) {
         return Err(problem);
     }
-    if links.iter().any(|l| saved_url(&l.id).as_deref() == Some(parsed.as_str())) {
+    if links
+        .iter()
+        .any(|l| saved_url(&l.id).as_deref() == Some(parsed.as_str()))
+    {
         return Err("That calendar link is already added.".to_string());
     }
 
     let (provider, label) = detect(&parsed);
     let id = format!("{:x}", calendar_sync::now_ms());
-    let name = if name.trim().is_empty() { label.to_string() } else { name.trim().to_string() };
+    let name = if name.trim().is_empty() {
+        label.to_string()
+    } else {
+        name.trim().to_string()
+    };
 
     let events = load_events(&parsed, name.clone(), color_for(&id)).await?;
 
-    secret(&id)?
-        .set_password(parsed.as_str())
-        .map_err(|e| format!("Couldn't save the link to Windows Credential Manager: {}", e))?;
-    links.push(LinkMeta { id: id.clone(), name, provider: provider.to_string() });
+    secret(&id)?.set_password(parsed.as_str()).map_err(|e| {
+        format!(
+            "Couldn't save the link to Windows Credential Manager: {}",
+            e
+        )
+    })?;
+    links.push(LinkMeta {
+        id: id.clone(),
+        name,
+        provider: provider.to_string(),
+    });
     write_links(&app, &links)?;
 
     calendar_sync::put_source(
         &app,
         &link_key(&id),
-        SourceData { synced_at: Some(calendar_sync::now_ms()), error: None, calendars: Vec::new(), events },
+        SourceData {
+            synced_at: Some(calendar_sync::now_ms()),
+            error: None,
+            calendars: Vec::new(),
+            events,
+        },
     );
     Ok(calendar_sync::emit_state(&app))
 }
@@ -571,7 +694,10 @@ pub fn ics_remove_link(app: AppHandle, id: String) -> Result<calendar_sync::Cale
     if let Ok(entry) = secret(&id) {
         let _ = entry.delete_credential();
     }
-    let links: Vec<LinkMeta> = list_links(&app).into_iter().filter(|l| l.id != id).collect();
+    let links: Vec<LinkMeta> = list_links(&app)
+        .into_iter()
+        .filter(|l| l.id != id)
+        .collect();
     write_links(&app, &links)?;
     calendar_sync::drop_source(&app, &link_key(&id));
     Ok(calendar_sync::emit_state(&app))
@@ -582,7 +708,9 @@ mod tests {
     use super::*;
 
     fn ms(y: i32, m: u32, d: u32, h: u32, min: u32) -> i64 {
-        Utc.with_ymd_and_hms(y, m, d, h, min, 0).unwrap().timestamp_millis()
+        Utc.with_ymd_and_hms(y, m, d, h, min, 0)
+            .unwrap()
+            .timestamp_millis()
     }
 
     fn starts(events: &[CalEvent]) -> Vec<i64> {
@@ -592,7 +720,13 @@ mod tests {
     #[test]
     fn expands_weekly_with_exdate_and_moved_instance() {
         let ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:w1\r\nSUMMARY:Standup\r\nDTSTART;TZID=Europe/Berlin:20260907T090000\r\nDTEND;TZID=Europe/Berlin:20260907T093000\r\nRRULE:FREQ=WEEKLY;BYDAY=MO\r\nEXDATE;TZID=Europe/Berlin:20260914T090000\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:w1\r\nSUMMARY:Standup (moved)\r\nRECURRENCE-ID;TZID=Europe/Berlin:20260921T090000\r\nDTSTART;TZID=Europe/Berlin:20260922T100000\r\nDTEND;TZID=Europe/Berlin:20260922T103000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-        let events = events_from_ics(ics, "Work", &None, ms(2026, 9, 1, 0, 0), ms(2026, 10, 5, 0, 0));
+        let events = events_from_ics(
+            ics,
+            "Work",
+            &None,
+            ms(2026, 9, 1, 0, 0),
+            ms(2026, 10, 5, 0, 0),
+        );
         assert_eq!(
             starts(&events),
             vec![
@@ -608,7 +742,13 @@ mod tests {
     #[test]
     fn expands_yearly_all_day_birthdays() {
         let ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:b1\r\nSUMMARY:Alex's birthday\r\nDTSTART;VALUE=DATE:19900928\r\nRRULE:FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-        let events = events_from_ics(ics, "Birthdays", &None, ms(2026, 9, 1, 0, 0), ms(2026, 10, 30, 0, 0));
+        let events = events_from_ics(
+            ics,
+            "Birthdays",
+            &None,
+            ms(2026, 9, 1, 0, 0),
+            ms(2026, 10, 30, 0, 0),
+        );
         assert_eq!(events.len(), 1);
         assert!(events[0].all_day);
         let local = Local.timestamp_millis_opt(events[0].start).unwrap();
@@ -625,8 +765,14 @@ mod tests {
 
     #[test]
     fn understands_windows_and_prefixed_timezone_names() {
-        let outlook = Prop { params: "TZID=W. Europe Standard Time".into(), value: "20260907T090000".into() };
-        let thunderbird = Prop { params: "TZID=/mozilla.org/20050126_1/Europe/Berlin".into(), value: "20260907T090000".into() };
+        let outlook = Prop {
+            params: "TZID=W. Europe Standard Time".into(),
+            value: "20260907T090000".into(),
+        };
+        let thunderbird = Prop {
+            params: "TZID=/mozilla.org/20050126_1/Europe/Berlin".into(),
+            value: "20260907T090000".into(),
+        };
         let expected = ms(2026, 9, 7, 7, 0);
         assert_eq!(when(&outlook).unwrap().0, expected);
         assert_eq!(when(&thunderbird).unwrap().0, expected);
@@ -643,29 +789,50 @@ mod tests {
     #[test]
     fn normalizes_and_recognises_links() {
         let webcal = normalize_link("webcal://p12-caldav.icloud.com/published/2/abc").unwrap();
-        assert_eq!(webcal.as_str(), "https://p12-caldav.icloud.com/published/2/abc");
+        assert_eq!(
+            webcal.as_str(),
+            "https://p12-caldav.icloud.com/published/2/abc"
+        );
         assert_eq!(detect(&webcal).0, "icloud");
 
-        let nextcloud = normalize_link("https://cloud.example.com/remote.php/dav/public-calendars/TOKEN").unwrap();
+        let nextcloud =
+            normalize_link("https://cloud.example.com/remote.php/dav/public-calendars/TOKEN")
+                .unwrap();
         assert!(nextcloud.as_str().ends_with("?export"));
         assert_eq!(detect(&nextcloud).0, "nextcloud");
 
-        let share_page = normalize_link("https://cloud.example.com/index.php/apps/calendar/p/GfuImnB2zQskrnHA/Personal").unwrap();
-        assert_eq!(share_page.as_str(), "https://cloud.example.com/remote.php/dav/public-calendars/GfuImnB2zQskrnHA?export");
-        let subdir = normalize_link("https://example.com/nextcloud/index.php/apps/calendar/p/TOKEN").unwrap();
-        assert_eq!(subdir.as_str(), "https://example.com/nextcloud/remote.php/dav/public-calendars/TOKEN?export");
+        let share_page = normalize_link(
+            "https://cloud.example.com/index.php/apps/calendar/p/GfuImnB2zQskrnHA/Personal",
+        )
+        .unwrap();
+        assert_eq!(
+            share_page.as_str(),
+            "https://cloud.example.com/remote.php/dav/public-calendars/GfuImnB2zQskrnHA?export"
+        );
+        let subdir =
+            normalize_link("https://example.com/nextcloud/index.php/apps/calendar/p/TOKEN")
+                .unwrap();
+        assert_eq!(
+            subdir.as_str(),
+            "https://example.com/nextcloud/remote.php/dav/public-calendars/TOKEN?export"
+        );
         assert_eq!(detect(&share_page).0, "nextcloud");
 
-        let google = normalize_link("https://calendar.google.com/calendar/ical/me%40gmail.com/private-abc/basic.ics").unwrap();
+        let google = normalize_link(
+            "https://calendar.google.com/calendar/ical/me%40gmail.com/private-abc/basic.ics",
+        )
+        .unwrap();
         assert_eq!(detect(&google).0, "google");
         assert!(problem_with(&google).is_none());
 
-        let embed = normalize_link("https://calendar.google.com/calendar/embed?src=me%40gmail.com").unwrap();
+        let embed = normalize_link("https://calendar.google.com/calendar/embed?src=me%40gmail.com")
+            .unwrap();
         assert!(problem_with(&embed).is_some());
 
         let proton = normalize_link("https://calendar.proton.me/api/calendar/v1/url/x/calendar.ics?CacheKey=a&PassphraseKey=b").unwrap();
         assert_eq!(detect(&proton).0, "proton");
-        let outlook = normalize_link("https://outlook.live.com/owa/calendar/x/y/cid-1/calendar.ics").unwrap();
+        let outlook =
+            normalize_link("https://outlook.live.com/owa/calendar/x/y/cid-1/calendar.ics").unwrap();
         assert_eq!(detect(&outlook).0, "outlook");
         assert!(normalize_link("ftp://example.com/a.ics").is_err());
     }
@@ -673,7 +840,10 @@ mod tests {
     #[test]
     #[ignore]
     fn real_public_feeds() {
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         let feeds = [
             "https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics",
             "https://calendar.google.com/calendar/ical/en.uk%23holiday%40group.v.calendar.google.com/public/basic.ics",
@@ -685,7 +855,12 @@ mod tests {
             let text = runtime.block_on(download(&url)).unwrap();
             let (from, to) = (ms(2026, 1, 1, 0, 0), ms(2027, 1, 1, 0, 0));
             let events = events_from_ics(&text, "t", &None, from, to);
-            println!("{} -> {} events, first: {:?}", feed, events.len(), events.first().map(|e| &e.title));
+            println!(
+                "{} -> {} events, first: {:?}",
+                feed,
+                events.len(),
+                events.first().map(|e| &e.title)
+            );
             assert!(!events.is_empty());
         }
     }

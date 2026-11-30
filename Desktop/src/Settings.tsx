@@ -103,8 +103,8 @@ function SettingsApp() {
 
   useEffect(() => {
     invoke("resize_settings_window", {
-      width: 620 * settings.scale,
-      height: 480 * settings.scale,
+      width: 760 * settings.scale,
+      height: 620 * settings.scale,
     }).catch(console.error);
   }, [settings.scale]);
 

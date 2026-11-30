@@ -6,6 +6,8 @@ pub struct LaunchArgs {
     pub prefill_desktop_shortcut: bool,
     pub auto_install: bool,
     pub auto_uninstall: bool,
+    pub wait_pid: Option<u32>,
+    pub cleanup_self: bool,
 }
 
 pub fn parse_launch_args() -> LaunchArgs {
@@ -21,6 +23,8 @@ pub fn parse_launch_args() -> LaunchArgs {
         prefill_desktop_shortcut: true,
         auto_install: false,
         auto_uninstall: false,
+        wait_pid: None,
+        cleanup_self: false,
     };
     for arg in &args {
         if arg == "--uninstall" {
@@ -35,6 +39,10 @@ pub fn parse_launch_args() -> LaunchArgs {
             out.prefill_desktop_shortcut = false;
         } else if let Some(v) = arg.strip_prefix("--install-dir=") {
             out.prefill_install_dir = Some(v.trim_matches('"').to_string());
+        } else if let Some(v) = arg.strip_prefix("--wait-pid=") {
+            out.wait_pid = v.parse().ok();
+        } else if arg == "--cleanup-self" {
+            out.cleanup_self = true;
         }
     }
     out

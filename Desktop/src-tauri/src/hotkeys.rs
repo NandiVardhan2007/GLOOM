@@ -1,12 +1,14 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use tauri::{AppHandle, Emitter};
+use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VK_LCONTROL,
-    VK_LMENU, VK_LSHIFT, VK_LWIN,
+    RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+    MOD_SHIFT, MOD_WIN, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, PeekMessageW, PostThreadMessageW, MSG, PM_NOREMOVE, WM_APP, WM_HOTKEY, WM_USER};
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetMessageW, PeekMessageW, PostThreadMessageW, MSG, PM_NOREMOVE, WM_APP, WM_HOTKEY, WM_USER,
+};
 
 const NOTCH_HOTKEY_ID: i32 = 1;
 const RELOAD: u32 = WM_APP + 1;
@@ -19,7 +21,11 @@ fn apply(app: &AppHandle, registered: &mut bool) {
             let _ = UnregisterHotKey(None, NOTCH_HOTKEY_ID);
             *registered = false;
         }
-        let Some(spec) = crate::utils::get_setting_str(app, "gloom-notch-hotkey").filter(|s| !s.trim().is_empty()) else { return };
+        let Some(spec) = crate::utils::get_setting_str(app, "gloom-notch-hotkey")
+            .filter(|s| !s.trim().is_empty())
+        else {
+            return;
+        };
         let Some((modifiers, key)) = crate::launchers::parse_shortcut(&spec) else {
             crate::diagnostics::log(&format!("hotkey: could not read \"{spec}\""));
             return;
@@ -36,7 +42,9 @@ fn apply(app: &AppHandle, registered: &mut bool) {
         }
         match RegisterHotKey(None, NOTCH_HOTKEY_ID, mods, key.0 as u32) {
             Ok(()) => *registered = true,
-            Err(e) => crate::diagnostics::log(&format!("hotkey: could not register \"{spec}\": {e}")),
+            Err(e) => {
+                crate::diagnostics::log(&format!("hotkey: could not register \"{spec}\": {e}"))
+            }
         }
     }
 }

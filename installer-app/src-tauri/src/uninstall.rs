@@ -4,37 +4,44 @@ use std::path::{Path, PathBuf};
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 
-fn gloom_running() -> bool {
-    std::process::Command::new("tasklist")
-        .args(["/FI", "IMAGENAME eq gloom.exe"])
+fn stop_running_gloom(install_dir: &Path) {
+    let target = install_dir
+        .join("gloom.exe")
+        .to_string_lossy()
+        .replace('\'', "''");
+    let command = format!(
+        "$target='{target}'; \
+         $ids = @(Get-CimInstance Win32_Process -Filter \"Name='gloom.exe'\" | \
+           Where-Object {{ $_.ExecutablePath -and $_.ExecutablePath.Equals($target, [StringComparison]::OrdinalIgnoreCase) }} | \
+           ForEach-Object {{ [uint32]$_.ProcessId }}); \
+         foreach ($id in $ids) {{ try {{ (Get-Process -Id $id -ErrorAction Stop).CloseMainWindow() | Out-Null }} catch {{ }} }}; \
+         for ($i = 0; $i -lt 24; $i++) {{ \
+           $alive = @($ids | Where-Object {{ Get-Process -Id $_ -ErrorAction SilentlyContinue }}); \
+           if ($alive.Count -eq 0) {{ break }}; \
+           Start-Sleep -Milliseconds 250 \
+         }}; \
+         $ids | ForEach-Object {{ Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }}",
+    );
+    // Passing the script as a Unicode command also avoids command line code-page loss
+    // for installs under directories with non-ASCII names.
+    let encoded: Vec<u16> = command.encode_utf16().collect();
+    use base64::Engine;
+    let encoded_command = base64::engine::general_purpose::STANDARD.encode(
+        encoded
+            .iter()
+            .flat_map(|unit| unit.to_le_bytes())
+            .collect::<Vec<_>>(),
+    );
+    let _ = std::process::Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-WindowStyle",
+            "Hidden",
+            "-EncodedCommand",
+            &encoded_command,
+        ])
         .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("gloom.exe"))
-}
-
-fn stop_running_gloom() {
-    let _ = std::process::Command::new("taskkill")
-        .args(["/IM", "gloom.exe"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
-
-    for _ in 0..12 {
-        if !gloom_running() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(250));
-    }
-
-    let _ = std::process::Command::new("taskkill")
-        .args(["/F", "/T", "/IM", "gloom.exe"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
-    for _ in 0..12 {
-        if !gloom_running() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(250));
-    }
+        .status();
 }
 
 fn run_once_key(all_users: bool) -> &'static str {
@@ -46,32 +53,12 @@ fn run_once_key(all_users: bool) -> &'static str {
 }
 
 // Files GLOOM itself puts in the install folder (the payload is just gloom.exe)
-const APP_FILES: &[&str] = &["gloom.exe", "uninstall.exe", ".install-scope"];
-
-// True when the folder belongs to GLOOM alone and can be removed as a whole.
-// The installer extracts straight into the picked folder, so it may be shared (e.g. D:\Apps).
-fn is_dedicated_install_dir(dir: &Path) -> bool {
-    let Some(name) = dir.file_name().map(|n| n.to_string_lossy().to_lowercase()) else {
-        return false;
-    };
-
-    if !name.contains("gloom") {
-        return false;
-    }
-
-    if dir.parent().is_none() {
-        return false;
-    }
-
-    if let Ok(userprofile) = std::env::var("USERPROFILE") {
-        let user_path = Path::new(&userprofile);
-        if dir == user_path || dir == user_path.join("Desktop") || dir == user_path.join("Downloads") {
-            return false;
-        }
-    }
-
-    true
-}
+const APP_FILES: &[&str] = &[
+    "gloom.exe",
+    "uninstall.exe",
+    ".install-scope",
+    ".gloom-install.lock",
+];
 
 fn remove_app_files_command(install_dir: &Path, all_users: bool) -> String {
     let dir = install_dir.to_string_lossy().replace('\'', "''");
@@ -79,8 +66,16 @@ fn remove_app_files_command(install_dir: &Path, all_users: bool) -> String {
         .iter()
         .map(|f| install_dir.join(f).to_string_lossy().replace('\'', "''"))
         .collect();
-    let files = paths.iter().map(|p| format!("'{p}'")).collect::<Vec<_>>().join(", ");
-    let del_args = paths.iter().map(|p| format!("\"{p}\"")).collect::<Vec<_>>().join(" ");
+    let files = paths
+        .iter()
+        .map(|p| format!("'{p}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let del_args = paths
+        .iter()
+        .map(|p| format!("\"{p}\""))
+        .collect::<Vec<_>>()
+        .join(" ");
     format!(
         "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
          $files = @({files}); \
@@ -99,7 +94,7 @@ fn remove_app_files_command(install_dir: &Path, all_users: bool) -> String {
 }
 
 pub fn uninstall(install_dir: &Path, all_users: bool, shortcuts: &[PathBuf]) -> Result<(), String> {
-    stop_running_gloom();
+    stop_running_gloom(install_dir);
 
     let exe = crate::payload::app_exe_path(install_dir);
     if exe.is_file() {
@@ -112,31 +107,17 @@ pub fn uninstall(install_dir: &Path, all_users: bool, shortcuts: &[PathBuf]) -> 
 
     let _ = crate::registry::remove_uninstall_entry(all_users);
 
-    let pid = std::process::id();
-    let dir_str = install_dir.to_string_lossy().replace('\'', "''");
-    let ps_command = if !is_dedicated_install_dir(install_dir) {
-        // Shared folder: remove only GLOOM's own files, never the folder
-        remove_app_files_command(install_dir, all_users)
-    } else {
-        format!(
-            "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
-             for ($i = 0; $i -lt 40 -and (Test-Path -LiteralPath '{dir}'); $i++) {{ \
-               Remove-Item -LiteralPath '{dir}' -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable failed; \
-               if (Test-Path -LiteralPath '{dir}') {{ Start-Sleep -Milliseconds 500 }} \
-             }}; \
-             if (Test-Path -LiteralPath '{dir}') {{ \
-               Add-Content (Join-Path $env:TEMP 'gloom-uninstall.log') (\"Could not remove {dir}: \" + ($failed | Out-String)); \
-               New-ItemProperty -Path '{run_once}' -Name 'GloomCleanup' -Value 'cmd /c rd /s /q \"{dir}\"' -Force -ErrorAction SilentlyContinue | Out-Null \
-             }}",
-            pid = pid,
-            dir = dir_str,
-            run_once = run_once_key(all_users)
-        )
-    };
+    let ps_command = remove_app_files_command(install_dir, all_users);
 
     let spawn = |flags: u32| {
         std::process::Command::new("powershell")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_command])
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &ps_command,
+            ])
             .current_dir(std::env::temp_dir())
             .creation_flags(flags)
             .spawn()

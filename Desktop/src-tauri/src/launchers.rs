@@ -7,8 +7,10 @@
 
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
-const CMDPAL_SHOW_EVENT: &str = "Local\\PowerToysCmdPal-ShowEvent-62336fcd-8611-4023-9b30-091a6af4cc5a";
-const POWER_LAUNCHER_SHARED_EVENT: &str = "Local\\PowerToysRunInvokeEvent-30f26ad7-d36d-4c0e-ab02-68bb5ff3c4ab";
+const CMDPAL_SHOW_EVENT: &str =
+    "Local\\PowerToysCmdPal-ShowEvent-62336fcd-8611-4023-9b30-091a6af4cc5a";
+const POWER_LAUNCHER_SHARED_EVENT: &str =
+    "Local\\PowerToysRunInvokeEvent-30f26ad7-d36d-4c0e-ab02-68bb5ff3c4ab";
 const RAYCAST_DEFAULT_SHORTCUT: &str = "Alt+Space";
 
 /// Opens the configured launcher. When the chosen one can't be opened (a PowerToys launcher
@@ -21,7 +23,12 @@ pub fn open_search(provider: &str, shortcut: Option<&str>) -> Option<&'static st
     let failed = match provider {
         "cmdpal" => (!signal_event(CMDPAL_SHOW_EVENT)).then_some("cmdpal"),
         "ptrun" => (!signal_event(POWER_LAUNCHER_SHARED_EVENT)).then_some("ptrun"),
-        "raycast" => (!send_shortcut(shortcut.filter(|s| !s.trim().is_empty()).unwrap_or(RAYCAST_DEFAULT_SHORTCUT))).then_some("raycast"),
+        "raycast" => (!send_shortcut(
+            shortcut
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(RAYCAST_DEFAULT_SHORTCUT),
+        ))
+        .then_some("raycast"),
         "shortcut" => (!shortcut.is_some_and(send_shortcut)).then_some("shortcut"),
         _ => {
             send_shortcut("Win+S");
@@ -47,7 +54,9 @@ fn signal_event(name: &str) -> bool {
     use windows::Win32::System::Threading::{OpenEventW, SetEvent, EVENT_MODIFY_STATE};
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
-        let Ok(handle) = OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(wide.as_ptr())) else { return false };
+        let Ok(handle) = OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(wide.as_ptr())) else {
+            return false;
+        };
         let ok = SetEvent(handle).is_ok();
         let _ = CloseHandle(handle);
         ok
@@ -120,12 +129,24 @@ pub fn parse_shortcut(spec: &str) -> Option<(Vec<VIRTUAL_KEY>, VIRTUAL_KEY)> {
 }
 
 pub fn send_shortcut(spec: &str) -> bool {
-    let Some((modifiers, key)) = parse_shortcut(spec) else { return false };
+    let Some((modifiers, key)) = parse_shortcut(spec) else {
+        return false;
+    };
 
     let input = |vk: VIRTUAL_KEY, up: bool| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
-            ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, time: 0, dwExtraInfo: 0 },
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    Default::default()
+                },
+                time: 0,
+                dwExtraInfo: 0,
+            },
         },
     };
     let mut inputs: Vec<INPUT> = modifiers.iter().map(|&m| input(m, false)).collect();

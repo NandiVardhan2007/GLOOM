@@ -1,7 +1,7 @@
-
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Registry::{
@@ -10,9 +10,9 @@ use windows::Win32::System::Registry::{
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    MessageBoxW, IDYES, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_TOPMOST, MB_YESNO, SW_SHOWNORMAL,
+    MessageBoxW, IDYES, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_TOPMOST, MB_YESNO,
+    SW_SHOWNORMAL,
 };
-use windows::core::PCWSTR;
 
 use crate::uninstall_registry::{
     desktop_dir, legacy_start_menu_dir, start_menu_programs_dir, wide, UNINSTALL_SUBKEY,
@@ -30,10 +30,20 @@ pub fn requested() -> bool {
     by_arg || by_name
 }
 
-fn message(text: &str, flags: windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_STYLE) -> windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_RESULT {
+fn message(
+    text: &str,
+    flags: windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_STYLE,
+) -> windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_RESULT {
     let text_w = wide(text);
     let title_w = wide(TITLE);
-    unsafe { MessageBoxW(None, PCWSTR(text_w.as_ptr()), PCWSTR(title_w.as_ptr()), flags | MB_TOPMOST) }
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(text_w.as_ptr()),
+            PCWSTR(title_w.as_ptr()),
+            flags | MB_TOPMOST,
+        )
+    }
 }
 
 pub fn is_elevated() -> bool {
@@ -58,11 +68,22 @@ pub fn is_elevated() -> bool {
 }
 
 fn relaunch_elevated(exe: &Path) -> bool {
-    let exe_w: Vec<u16> = exe.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let exe_w: Vec<u16> = exe
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
     let verb_w = wide("runas");
     let args_w = wide("--uninstall");
     let result = unsafe {
-        ShellExecuteW(None, PCWSTR(verb_w.as_ptr()), PCWSTR(exe_w.as_ptr()), PCWSTR(args_w.as_ptr()), None, SW_SHOWNORMAL)
+        ShellExecuteW(
+            None,
+            PCWSTR(verb_w.as_ptr()),
+            PCWSTR(exe_w.as_ptr()),
+            PCWSTR(args_w.as_ptr()),
+            None,
+            SW_SHOWNORMAL,
+        )
     };
     (result.0 as isize) > 32
 }
@@ -78,16 +99,24 @@ fn run_hidden(program: &str, args: &[&str]) -> Option<String> {
 
 fn stop_running_gloom() {
     let not_self = format!("PID ne {}", std::process::id());
-    for proc_name in ["gloom.exe", "gloom.exe"] {
-        let filters = ["/FI", &format!("IMAGENAME eq {proc_name}"), "/FI", not_self.as_str()];
+    for proc_name in ["gloom.exe"] {
+        let filters = [
+            "/FI",
+            &format!("IMAGENAME eq {proc_name}"),
+            "/FI",
+            not_self.as_str(),
+        ];
 
         let still_running = || {
-            run_hidden("tasklist", &filters).is_some_and(|out| out.to_lowercase().contains(proc_name))
+            run_hidden("tasklist", &filters)
+                .is_some_and(|out| out.to_lowercase().contains(proc_name))
         };
 
         let _ = run_hidden("taskkill", &filters);
         for _ in 0..8 {
-            if !still_running() { break; }
+            if !still_running() {
+                break;
+            }
             std::thread::sleep(std::time::Duration::from_millis(250));
         }
 
@@ -98,8 +127,10 @@ fn stop_running_gloom() {
 }
 
 fn restore_taskbar_if_left_hidden() {
-    let Ok(appdata) = std::env::var("APPDATA") else { return };
-    for id in ["com.nandu.gloom", "com.nandu.gloom"] {
+    let Ok(appdata) = std::env::var("APPDATA") else {
+        return;
+    };
+    for id in ["com.nandu.gloom"] {
         let flag: PathBuf = Path::new(&appdata).join(id).join("taskbar_hidden.flag");
         if flag.exists() {
             crate::utils::set_taskbar_visibility(true, true);
@@ -111,9 +142,15 @@ fn restore_taskbar_if_left_hidden() {
 fn remove_shortcuts(all_users: bool) {
     let mut lnks = Vec::new();
     for name in ["GLOOM.lnk", "Gloom.lnk"] {
-        if let Some(d) = start_menu_programs_dir(all_users) { lnks.push(d.join(name)); }
-        if let Some(d) = legacy_start_menu_dir(all_users) { lnks.push(d.join(name)); }
-        if let Some(d) = desktop_dir(all_users) { lnks.push(d.join(name)); }
+        if let Some(d) = start_menu_programs_dir(all_users) {
+            lnks.push(d.join(name));
+        }
+        if let Some(d) = legacy_start_menu_dir(all_users) {
+            lnks.push(d.join(name));
+        }
+        if let Some(d) = desktop_dir(all_users) {
+            lnks.push(d.join(name));
+        }
     }
     for lnk in lnks {
         let _ = std::fs::remove_file(lnk);
@@ -122,7 +159,11 @@ fn remove_shortcuts(all_users: bool) {
 
 fn remove_registry(all_users: bool) {
     unsafe {
-        let root = if all_users { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
+        let root = if all_users {
+            HKEY_LOCAL_MACHINE
+        } else {
+            HKEY_CURRENT_USER
+        };
         let subkey_w = wide(UNINSTALL_SUBKEY);
         let _ = RegDeleteTreeW(root, PCWSTR(subkey_w.as_ptr()));
         for install_key_str in [r"Software\nandu\gloom", r"Software\nandu\gloom"] {
@@ -131,60 +172,26 @@ fn remove_registry(all_users: bool) {
         }
 
         let run_key = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
-        let approved_key = wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
+        let approved_key =
+            wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
         for app_name in ["gloom", "gloom"] {
             let value = wide(app_name);
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, PCWSTR(run_key.as_ptr()), PCWSTR(value.as_ptr()));
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, PCWSTR(approved_key.as_ptr()), PCWSTR(value.as_ptr()));
+            let _ = RegDeleteKeyValueW(
+                HKEY_CURRENT_USER,
+                PCWSTR(run_key.as_ptr()),
+                PCWSTR(value.as_ptr()),
+            );
+            let _ = RegDeleteKeyValueW(
+                HKEY_CURRENT_USER,
+                PCWSTR(approved_key.as_ptr()),
+                PCWSTR(value.as_ptr()),
+            );
         }
     }
 }
 
-// Files GLOOM itself puts in the install folder
-const APP_FILES: &[&str] = &["gloom.exe", "gloom.exe", "uninstall.exe", ".install-scope"];
-
-// True when the folder belongs to GLOOM/Gloom alone and can be removed as a whole
-fn is_dedicated_install_dir(dir: &Path) -> bool {
-    let Some(name) = dir.file_name().map(|n| n.to_string_lossy().to_lowercase()) else {
-        return false;
-    };
-
-    // Folder name must identify a GLOOM or Gloom install
-    if !name.contains("gloom") && !name.contains("gloom") {
-        return false;
-    }
-
-    // Never a drive root
-    if dir.parent().is_none() {
-        return false;
-    }
-
-    // Never the user profile, Desktop or Downloads
-    if let Ok(userprofile) = std::env::var("USERPROFILE") {
-        let user_path = Path::new(&userprofile);
-        if dir == user_path || dir == user_path.join("Desktop") || dir == user_path.join("Downloads") {
-            return false;
-        }
-    }
-
-    true
-}
-
-fn remove_dir_command(install_dir: &Path, run_once: &str) -> String {
-    let dir = install_dir.to_string_lossy().replace('\'', "''");
-    format!(
-        "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
-         for ($i = 0; $i -lt 40 -and (Test-Path -LiteralPath '{dir}'); $i++) {{ \
-           Remove-Item -LiteralPath '{dir}' -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable failed; \
-           if (Test-Path -LiteralPath '{dir}') {{ Start-Sleep -Milliseconds 500 }} \
-         }}; \
-         if (Test-Path -LiteralPath '{dir}') {{ \
-           Add-Content (Join-Path $env:TEMP 'gloom-uninstall.log') (\"Could not remove {dir}: \" + ($failed | Out-String)); \
-           New-ItemProperty -Path '{run_once}' -Name 'GloomCleanup' -Value 'cmd /c rd /s /q \"{dir}\"' -Force -ErrorAction SilentlyContinue | Out-Null \
-         }}",
-        pid = std::process::id(),
-    )
-}
+// Files GLOOM itself puts in the install folder. Keep user-created files intact.
+const APP_FILES: &[&str] = &["gloom.exe", "uninstall.exe", ".install-scope"];
 
 fn remove_app_files_command(install_dir: &Path, run_once: &str) -> String {
     let dir = install_dir.to_string_lossy().replace('\'', "''");
@@ -192,8 +199,11 @@ fn remove_app_files_command(install_dir: &Path, run_once: &str) -> String {
         .iter()
         .map(|f| install_dir.join(f).to_string_lossy().replace('\'', "''"))
         .collect();
-    let files = paths.iter().map(|p| format!("'{p}'")).collect::<Vec<_>>().join(", ");
-    let del_args = paths.iter().map(|p| format!("\"{p}\"")).collect::<Vec<_>>().join(" ");
+    let files = paths
+        .iter()
+        .map(|p| format!("'{p}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
     format!(
         "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
          $files = @({files}); \
@@ -207,12 +217,17 @@ fn remove_app_files_command(install_dir: &Path, run_once: &str) -> String {
            New-ItemProperty -Path '{run_once}' -Name 'GloomCleanup' -Value 'cmd /c del /f /q {del_args}' -Force -ErrorAction SilentlyContinue | Out-Null \
          }}",
         pid = std::process::id(),
+        del_args = paths.iter().map(|p| format!("\"{p}\"")).collect::<Vec<_>>().join(" "),
     )
 }
 
 pub fn run() {
-    let Ok(exe) = std::env::current_exe() else { return };
-    let Some(install_dir) = exe.parent().map(Path::to_path_buf) else { return };
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(install_dir) = exe.parent().map(Path::to_path_buf) else {
+        return;
+    };
 
     let all_users = crate::uninstall_registry::install_scope(&install_dir).unwrap_or(false);
 
@@ -236,21 +251,21 @@ pub fn run() {
     remove_shortcuts(all_users);
     remove_registry(all_users);
 
-    let dedicated = is_dedicated_install_dir(&install_dir);
     let run_once = if all_users {
         r"HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce"
     } else {
         r"HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce"
     };
-    let ps_command = if dedicated {
-        remove_dir_command(&install_dir, run_once)
-    } else {
-        // Shared folder (e.g. D:\Apps): remove only GLOOM/Gloom's own files, never the folder
-        remove_app_files_command(&install_dir, run_once)
-    };
+    let ps_command = remove_app_files_command(&install_dir, run_once);
     let spawn = |flags: u32| {
         std::process::Command::new("powershell")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_command])
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &ps_command,
+            ])
             .current_dir(std::env::temp_dir())
             .creation_flags(flags)
             .spawn()
@@ -258,11 +273,11 @@ pub fn run() {
     let spawned = spawn(CREATE_NO_WINDOW | 0x0100_0000).or_else(|_| spawn(CREATE_NO_WINDOW));
 
     if spawned.is_err() {
-        let text = if dedicated {
-            format!("GLOOM was unregistered, but its folder couldn't be removed automatically. You can delete it yourself:\n\n{}", install_dir.display())
-        } else {
-            format!("GLOOM was unregistered, but its files couldn't be removed automatically. You can delete {} yourself from:\n\n{}", APP_FILES.join(", "), install_dir.display())
-        };
+        let text = format!(
+            "GLOOM was unregistered, but its files couldn't be removed automatically. You can delete {} yourself from:\n\n{}",
+            APP_FILES.join(", "),
+            install_dir.display()
+        );
         message(&text, MB_OK | MB_ICONINFORMATION);
         return;
     }
@@ -274,25 +289,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dedicated_dir_needs_gloom_in_its_name() {
-        assert!(is_dedicated_install_dir(Path::new(r"C:\Users\u\AppData\Local\Programs\GLOOM")));
-        assert!(is_dedicated_install_dir(Path::new(r"C:\Users\u\AppData\Local\Programs\Gloom")));
-        assert!(is_dedicated_install_dir(Path::new(r"D:\Apps\gloom-beta")));
-        assert!(is_dedicated_install_dir(Path::new(r"D:\Apps\gloom-beta")));
-        assert!(!is_dedicated_install_dir(Path::new(r"D:\Apps")));
-    }
-
-    #[test]
-    fn drive_root_is_never_dedicated() {
-        assert!(!is_dedicated_install_dir(Path::new(r"D:\")));
-    }
-
-    #[test]
-    fn shared_folder_cleanup_only_targets_app_files() {
+    fn cleanup_only_targets_files_created_by_gloom() {
         let cmd = remove_app_files_command(Path::new(r"D:\Apps"), r"HKCU:\RunOnce");
-        assert!(cmd.contains(r"'D:\Apps\gloom.exe'") || cmd.contains(r"'D:\Apps\gloom.exe'"));
+        assert!(cmd.contains(r"'D:\Apps\gloom.exe'"));
         assert!(cmd.contains(r"'D:\Apps\uninstall.exe'"));
         assert!(!cmd.contains("-Recurse"));
         assert!(!cmd.contains("rd /s"));
+        assert!(!cmd.contains("GloomCleanup' -Value 'cmd /c rd"));
     }
 }

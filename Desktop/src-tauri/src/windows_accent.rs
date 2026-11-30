@@ -4,10 +4,13 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 use windows::core::PCWSTR;
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
-    HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_BINARY, REG_DWORD, REG_OPTION_NON_VOLATILE,
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_BINARY, REG_DWORD,
+    REG_OPTION_NON_VOLATILE,
 };
-use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE,
+};
 
 const DWM: &str = r"Software\Microsoft\Windows\DWM";
 const ACCENT: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent";
@@ -33,7 +36,10 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 fn backup_path(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_config_dir().ok().map(|d| d.join("windows-accent-backup.json"))
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|d| d.join("windows-accent-backup.json"))
 }
 
 fn read_value(key: &str, name: &str, binary: bool) -> Saved {
@@ -41,13 +47,29 @@ fn read_value(key: &str, name: &str, binary: bool) -> Saved {
         let key_w = wide(key);
         let name_w = wide(name);
         let mut hkey = HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(key_w.as_ptr()), Some(0), KEY_READ, &mut hkey).is_err() {
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key_w.as_ptr()),
+            Some(0),
+            KEY_READ,
+            &mut hkey,
+        )
+        .is_err()
+        {
             return Saved::Missing;
         }
         let mut buf = [0u8; 64];
         let mut size = buf.len() as u32;
         let mut kind = if binary { REG_BINARY } else { REG_DWORD };
-        let ok = RegQueryValueExW(hkey, PCWSTR(name_w.as_ptr()), None, Some(&mut kind), Some(buf.as_mut_ptr()), Some(&mut size)).is_ok();
+        let ok = RegQueryValueExW(
+            hkey,
+            PCWSTR(name_w.as_ptr()),
+            None,
+            Some(&mut kind),
+            Some(buf.as_mut_ptr()),
+            Some(&mut size),
+        )
+        .is_ok();
         let _ = RegCloseKey(hkey);
         if !ok {
             return Saved::Missing;
@@ -81,8 +103,17 @@ fn write_value(key: &str, name: &str, value: &Saved) -> bool {
             return false;
         }
         let ok = match value {
-            Saved::Dword(v) => RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), Some(0), REG_DWORD, Some(&v.to_le_bytes())).is_ok(),
-            Saved::Binary(b) => RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), Some(0), REG_BINARY, Some(b)).is_ok(),
+            Saved::Dword(v) => RegSetValueExW(
+                hkey,
+                PCWSTR(name_w.as_ptr()),
+                Some(0),
+                REG_DWORD,
+                Some(&v.to_le_bytes()),
+            )
+            .is_ok(),
+            Saved::Binary(b) => {
+                RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), Some(0), REG_BINARY, Some(b)).is_ok()
+            }
             Saved::Missing => {
                 let _ = RegDeleteValueW(hkey, PCWSTR(name_w.as_ptr()));
                 true
@@ -119,7 +150,11 @@ fn parse_hex(hex: &str) -> Option<[u8; 3]> {
 }
 
 fn mix(c: [u8; 3], to: u8, t: f32) -> [u8; 3] {
-    let f = |v: u8| (v as f32 + (to as f32 - v as f32) * t).round().clamp(0.0, 255.0) as u8;
+    let f = |v: u8| {
+        (v as f32 + (to as f32 - v as f32) * t)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
     [f(c[0]), f(c[1]), f(c[2])]
 }
 
@@ -182,7 +217,8 @@ pub fn sync(app: &AppHandle, hex: &str) -> Result<(), String> {
 
 pub fn restore(app: &AppHandle) -> Result<(), String> {
     let path = backup_path(app).ok_or("No settings folder")?;
-    let text = std::fs::read_to_string(&path).map_err(|_| "There is no saved Windows accent to restore".to_string())?;
+    let text = std::fs::read_to_string(&path)
+        .map_err(|_| "There is no saved Windows accent to restore".to_string())?;
     let saved: BTreeMap<String, Saved> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     for (k, n, _) in VALUES {
         if let Some(v) = saved.get(&format!("{k}|{n}")) {

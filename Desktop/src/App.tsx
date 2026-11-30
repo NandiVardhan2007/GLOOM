@@ -58,6 +58,7 @@ import {
   BatteryCharging,
 } from "lucide-react";
 import { setVisibleInterval } from "./hooks/visibleInterval";
+import { createRegionSender, measureElements } from "./windowRegion";
 
 // One critically damped spring for the notch's width, height and corners, so the shape settles
 // together without overshooting or wobbling.
@@ -624,6 +625,25 @@ function App() {
       clearInterval(poll);
     };
   }, [isExpanded, isHidden, windowLabel, scale, tourActive]);
+
+  // The native webview spans the whole top band. Restrict its actual Windows
+  // hit-test region to the pill and its shadow so it cannot steal clicks from
+  // other windows, and keep that region in step with the pill's spring motion.
+  useEffect(() => {
+    if (!isNotchWindow) return;
+    const updateRegion = createRegionSender((rects) => {
+      invoke("set_window_region", { rects }).catch(() => {});
+    });
+    const update = () => updateRegion(measureElements([[".gloom", 20], [".tour-bar", 10]]));
+    update();
+    const timer = setVisibleInterval(update, 50);
+    window.addEventListener("resize", update);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("resize", update);
+      invoke("set_window_region", { rects: [] }).catch(() => {});
+    };
+  }, [isNotchWindow, windowLabel]);
 
   useEffect(() => {
     if (!windowLabel) return;

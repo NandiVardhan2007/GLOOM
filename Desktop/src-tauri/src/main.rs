@@ -1,56 +1,56 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod startup;
-mod types;
-mod state;
-mod utils;
-mod capture;
-mod windows_accent;
-mod services;
-mod commands;
-mod monitors;
-mod updater;
-mod uninstall_registry;
-mod native_uninstall;
-mod diagnostics;
-mod taskbar_pins;
-mod tray_icons;
+mod active_look;
+mod agent_api;
+mod attention;
+mod audio_devices;
 mod caldav;
 mod calendar_sync;
-mod ics;
-mod active_look;
-mod attention;
-mod launchers;
-mod hotkeys;
-mod connections;
-mod audio_devices;
-mod i18n;
-mod shelf;
-mod agent_api;
-mod memory_saver;
-mod webview_args;
-mod on_demand_windows;
-mod wallpaper;
-mod live_preview;
+mod capture;
 mod clipboard;
+mod commands;
+mod connections;
+mod diagnostics;
+mod hotkeys;
+mod i18n;
+mod ics;
+mod launchers;
+mod live_preview;
+mod memory_saver;
+mod monitors;
+mod native_uninstall;
 mod notifications;
+mod on_demand_windows;
+mod services;
+mod shelf;
+mod startup;
+mod state;
+mod taskbar_pins;
+mod tray_icons;
+mod types;
+mod uninstall_registry;
+mod updater;
+mod utils;
+mod wallpaper;
+mod webview_args;
+mod window_region;
+mod windows_accent;
 
-use tauri::Manager;
-use windows::Win32::System::Console::SetConsoleCtrlHandler;
-use windows::Win32::System::Console::{CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT};
-use windows::core::BOOL;
 use std::sync::atomic::Ordering;
+use tauri::Manager;
+use windows::core::BOOL;
+use windows::Win32::System::Console::SetConsoleCtrlHandler;
+use windows::Win32::System::Console::{CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT, CTRL_C_EVENT};
 
+use crate::commands::*;
+use crate::services::*;
 use crate::state::*;
 use crate::utils::*;
-use crate::services::*;
-use crate::commands::*;
 
 unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
     if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_CLOSE_EVENT {
         set_taskbar_visibility(true, true);
         NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
-
     }
     BOOL(0)
 }
@@ -77,29 +77,50 @@ fn main() {
 
     // Single-instance enforcement
     unsafe {
-        use windows::Win32::System::Threading::{CreateMutexW, CreateEventW, OpenEventW, SetEvent, SYNCHRONIZATION_ACCESS_RIGHTS};
-        use windows::Win32::Foundation::{GetLastError, CloseHandle};
+        use windows::Win32::Foundation::{CloseHandle, GetLastError};
+        use windows::Win32::System::Threading::{
+            CreateEventW, CreateMutexW, OpenEventW, SetEvent, SYNCHRONIZATION_ACCESS_RIGHTS,
+        };
 
-        let mutex_name: Vec<u16> = "GloomSingleInstance".encode_utf16().chain(std::iter::once(0)).collect();
-        let event_name: Vec<u16> = "GloomOpenSettings".encode_utf16().chain(std::iter::once(0)).collect();
+        let mutex_name: Vec<u16> = "GloomSingleInstance"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let event_name: Vec<u16> = "GloomOpenSettings"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
 
         let h_mutex = CreateMutexW(None, true, windows::core::PCWSTR(mutex_name.as_ptr())).ok();
         let err = GetLastError();
 
         if err.0 == 183 {
             // Another instance is already running — signal it to open settings
-            if let Ok(h_event) = OpenEventW(SYNCHRONIZATION_ACCESS_RIGHTS(0x00100002), false, windows::core::PCWSTR(event_name.as_ptr())) {
+            if let Ok(h_event) = OpenEventW(
+                SYNCHRONIZATION_ACCESS_RIGHTS(0x00100002),
+                false,
+                windows::core::PCWSTR(event_name.as_ptr()),
+            ) {
                 let _ = SetEvent(h_event);
                 let _ = CloseHandle(h_event);
             }
-            if let Some(h) = h_mutex { let _ = CloseHandle(h); }
+            if let Some(h) = h_mutex {
+                let _ = CloseHandle(h);
+            }
             return;
         }
 
-        if let Ok(h_event) = CreateEventW(None, false, false, windows::core::PCWSTR(event_name.as_ptr())) {
+        if let Ok(h_event) = CreateEventW(
+            None,
+            false,
+            false,
+            windows::core::PCWSTR(event_name.as_ptr()),
+        ) {
             let _ = SINGLE_INSTANCE_EVENT_HANDLE.set(h_event.0 as isize);
         }
-        if let Some(h) = h_mutex { let _ = SINGLE_INSTANCE_MUTEX_HANDLE.set(h.0 as isize); }
+        if let Some(h) = h_mutex {
+            let _ = SINGLE_INSTANCE_MUTEX_HANDLE.set(h.0 as isize);
+        }
     }
 
     startup::begin();
@@ -134,6 +155,7 @@ fn main() {
             open_sound_settings,
             open_notification_center,
             set_ignore_cursor_events,
+            window_region::set_window_region,
             set_window_height,
             resize_settings_window,
             hide_overlay,
@@ -147,7 +169,6 @@ fn main() {
             get_app_media_sessions,
             app_media_control,
             open_media_source_app,
-
             init_dock,
             toggle_dock,
             change_dock_mode,
@@ -281,7 +302,9 @@ fn main() {
             // Crash-recovery: if a previous session was force-killed while the native
             // taskbar was hidden, restore it now. Runs before the frontend re-hides it
             // (init_dock fires after a delay), so the flag must be removed first.
-            if std::env::var_os("GLOOM_RESTARTING").is_some() || std::env::var_os("GLOOM_RESTARTING").is_some() {
+            if std::env::var_os("GLOOM_RESTARTING").is_some()
+                || std::env::var_os("GLOOM_RESTARTING").is_some()
+            {
                 std::env::remove_var("GLOOM_RESTARTING");
                 std::env::remove_var("GLOOM_RESTARTING");
                 RELAUNCHED.store(true, Ordering::Relaxed);
@@ -312,8 +335,18 @@ fn main() {
             let window = app.get_webview_window("main").unwrap();
             let dock_win = app.get_webview_window("dock").unwrap();
 
-            crate::services::wire_window_events(app.handle(), &window, crate::types::WindowKind::Notch, false);
-            crate::services::wire_window_events(app.handle(), &dock_win, crate::types::WindowKind::Dock, false);
+            crate::services::wire_window_events(
+                app.handle(),
+                &window,
+                crate::types::WindowKind::Notch,
+                false,
+            );
+            crate::services::wire_window_events(
+                app.handle(),
+                &dock_win,
+                crate::types::WindowKind::Dock,
+                false,
+            );
 
             for label in ["main", "dock", "overlay"] {
                 if let Some(w) = app.get_webview_window(label) {
@@ -351,8 +384,10 @@ fn main() {
             setup_window_change_hook(app.handle().clone());
             attention::start(app.handle().clone());
             {
-                let _ = crate::state::THUMBNAIL_CACHE.set(std::sync::Mutex::new(std::collections::HashMap::new()));
-                let _ = crate::state::FOCUS_TIMESTAMPS.set(std::sync::Mutex::new(std::collections::HashMap::new()));
+                let _ = crate::state::THUMBNAIL_CACHE
+                    .set(std::sync::Mutex::new(std::collections::HashMap::new()));
+                let _ = crate::state::FOCUS_TIMESTAMPS
+                    .set(std::sync::Mutex::new(std::collections::HashMap::new()));
                 // Set before the scan so it can store results.
                 let _ = crate::state::INSTALLED_APPS_CACHE.set(std::sync::Mutex::new(Vec::new()));
             }
@@ -377,8 +412,8 @@ fn main() {
                 if h_event != 0 {
                     let app_handle = app.handle().clone();
                     std::thread::spawn(move || {
-                        use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
                         use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+                        use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
                         let h_event = HANDLE(h_event as *mut _);
                         loop {
                             let result = unsafe { WaitForSingleObject(h_event, INFINITE) };
@@ -399,7 +434,13 @@ fn main() {
                 });
                 let handle = app.handle();
                 let make = |id: &str, key: &'static str| -> tauri::Result<MenuItem<tauri::Wry>> {
-                    let item = MenuItem::with_id(app, id, crate::i18n::tr(handle, key), true, None::<&str>)?;
+                    let item = MenuItem::with_id(
+                        app,
+                        id,
+                        crate::i18n::tr(handle, key),
+                        true,
+                        None::<&str>,
+                    )?;
                     crate::i18n::register_tray_item(item.clone(), key);
                     Ok(item)
                 };
@@ -407,7 +448,10 @@ fn main() {
                 let restart_item = make("restart", "general.restart")?;
                 let settings_item = make("settings", "dockmenu.openSettings")?;
                 let calendar_item = make("calendar", "dockmenu.openCalendar")?;
-                let menu = Menu::with_items(app, &[&calendar_item, &settings_item, &restart_item, &quit_item])?;
+                let menu = Menu::with_items(
+                    app,
+                    &[&calendar_item, &settings_item, &restart_item, &quit_item],
+                )?;
                 let ah = app.handle().clone();
                 TrayIconBuilder::new()
                     .icon(app.default_window_icon().unwrap().clone())
@@ -418,14 +462,23 @@ fn main() {
                             crate::commands::restore_taskbar_and_exit(&ah);
                         }
                         "restart" => {
-                            crate::state::SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::Relaxed);
+                            crate::state::SHUTTING_DOWN
+                                .store(true, std::sync::atomic::Ordering::Relaxed);
                             for (label, w) in ah.webview_windows() {
-                                if crate::state::is_notch_label(&label) || crate::state::is_dock_label(&label) {
-                                    if let Ok(hwnd) = w.hwnd() { unregister_appbar_native(hwnd); }
+                                if crate::state::is_notch_label(&label)
+                                    || crate::state::is_dock_label(&label)
+                                {
+                                    if let Ok(hwnd) = w.hwnd() {
+                                        unregister_appbar_native(hwnd);
+                                    }
                                 }
                             }
-                            if let Some(w) = ah.get_webview_window("settings") { let _ = w.destroy(); }
-                            if let Some(w) = ah.get_webview_window("calendar") { let _ = w.destroy(); }
+                            if let Some(w) = ah.get_webview_window("settings") {
+                                let _ = w.destroy();
+                            }
+                            if let Some(w) = ah.get_webview_window("calendar") {
+                                let _ = w.destroy();
+                            }
                             std::env::set_var("GLOOM_RESTARTING", "1");
                             close_single_instance_handles();
 
@@ -459,7 +512,6 @@ fn main() {
         if let tauri::RunEvent::Exit = event {
             set_taskbar_visibility(true, true);
             NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
-
         }
     });
 }

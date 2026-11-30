@@ -90,7 +90,30 @@ if (manifest) {
 	if (!entry?.url) {
 		fail('platform "windows-x86_64"', "missing url");
 	} else {
-		pass('platform "windows-x86_64"', entry.url);
+		const expectedAsset = `https://github.com/${repo}/releases/download/v${manifestVer}/GLOOM-Setup-${manifestVer}.exe`;
+		if (entry.url !== expectedAsset) {
+			fail('versioned installer URL', `expected ${expectedAsset}, got ${entry.url}`);
+		} else {
+			pass('versioned installer URL', entry.url);
+		}
+
+		try {
+			const { res, seconds } = await fetchWithinBudget(`${entry.url}.sha256`);
+			const elapsed = seconds.toFixed(1);
+			if (!res.ok || seconds >= budgetSecs) {
+				fail('installer checksum sidecar', `HTTP ${res.status} after ${elapsed}s`);
+			} else {
+				const sidecar = (await res.text()).trim();
+				const expectedName = `GLOOM-Setup-${manifestVer}.exe`;
+				if (!new RegExp(`^[a-fA-F0-9]{64}\\s+${expectedName.replaceAll('.', '\\.')}\\s*$`).test(sidecar)) {
+					fail('installer checksum sidecar', 'checksum or filename is malformed');
+				} else {
+					pass('installer checksum sidecar', `${elapsed}s`);
+				}
+			}
+		} catch (error) {
+			fail('installer checksum sidecar', String(error));
+		}
 		try {
 			const { res, seconds } = await fetchWithinBudget(entry.url, {
 				headers: { Range: "bytes=0-0" }

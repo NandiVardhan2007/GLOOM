@@ -15,11 +15,16 @@ fn fit_to_screen(window: &tauri::WebviewWindow) {
     const WIDTH: f64 = 620.0;
     const HEIGHT: f64 = 560.0;
     const MARGIN: f64 = 0.9;
-    let Ok(Some(monitor)) = window.primary_monitor() else { return };
+    let Ok(Some(monitor)) = window.primary_monitor() else {
+        return;
+    };
     let scale = monitor.scale_factor();
     let avail_w = monitor.size().width as f64 / scale * MARGIN;
     let avail_h = monitor.size().height as f64 / scale * MARGIN;
-    let _ = window.set_size(tauri::LogicalSize::new(WIDTH.min(avail_w), HEIGHT.min(avail_h)));
+    let _ = window.set_size(tauri::LogicalSize::new(
+        WIDTH.min(avail_w),
+        HEIGHT.min(avail_h),
+    ));
     let _ = window.center();
 }
 

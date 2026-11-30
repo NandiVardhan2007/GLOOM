@@ -54,8 +54,9 @@ Write-Success "64-bit Windows architecture confirmed"
 Write-Step "2" "Querying latest verified release from GitHub"
 $repo = "NandiVardhan2007/GLOOM"
 $downloadUrl = "https://github.com/$repo/releases/latest/download/GLOOM-Setup.exe"
+$checksumUrl = "$downloadUrl.sha256"
 
-$version = "v2.7.0"
+$version = "latest"
 try {
     $releaseInfo = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -UseBasicParsing -ErrorAction Stop
     if ($releaseInfo.tag_name) {
@@ -69,16 +70,39 @@ Write-SubInfo "Download source: $downloadUrl"
 
 # 3. Download the setup wizard
 Write-Step "3" "Downloading installer payload"
-$tempExe = Join-Path $env:TEMP "GLOOM-Setup.exe"
-if (Test-Path $tempExe) {
-    Remove-Item $tempExe -Force -ErrorAction SilentlyContinue
-}
+$token = [Guid]::NewGuid().ToString("N")
+$tempExe = Join-Path $env:TEMP "GLOOM-Setup-$token.exe"
+$tempChecksum = "$tempExe.sha256"
 
 try {
     Invoke-WebRequest -Uri $downloadUrl -OutFile $tempExe -UseBasicParsing
+    Invoke-WebRequest -Uri $checksumUrl -OutFile $tempChecksum -UseBasicParsing
+    $checksumFields = (Get-Content -LiteralPath $tempChecksum -Raw).Trim() -split '\s+'
+    if ($checksumFields.Count -lt 2 -or $checksumFields[1] -ne "GLOOM-Setup.exe" -or $checksumFields[0] -notmatch '^[a-fA-F0-9]{64}$') {
+        throw "Installer checksum sidecar is malformed."
+    }
+    $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $tempExe).Hash
+    if ($actualHash -ine $checksumFields[0]) {
+        throw "Installer SHA-256 did not match GitHub's checksum."
+    }
+    $file = [System.IO.File]::OpenRead($tempExe)
+    try {
+        $reader = [System.IO.BinaryReader]::new($file)
+        if ($reader.ReadUInt16() -ne 0x5A4D) { throw "Downloaded setup is not a Windows executable." }
+        $file.Position = 0x3C
+        $peOffset = $reader.ReadUInt32()
+        if ($peOffset -lt 64 -or $peOffset + 6 -gt $file.Length) { throw "Downloaded setup has an invalid PE header." }
+        $file.Position = $peOffset
+        if ($reader.ReadUInt32() -ne 0x00004550 -or $reader.ReadUInt16() -ne 0x8664) {
+            throw "Downloaded setup is not a 64-bit Windows executable."
+        }
+    } finally {
+        $file.Dispose()
+    }
     $sizeMB = [math]::Round((Get-Item $tempExe).Length / 1MB, 2)
-    Write-Success "Downloaded payload ($sizeMB MB) verified"
+    Write-Success "Downloaded payload ($sizeMB MB) verified against SHA-256 and PE headers"
 } catch {
+    Remove-Item $tempExe, $tempChecksum -Force -ErrorAction SilentlyContinue
     Write-Fail "Failed to download $downloadUrl. Please check your internet connection."
     exit 1
 }
@@ -87,15 +111,12 @@ try {
 Write-Step "4" "Deploying GLOOM into system environment"
 Write-SubInfo "Configuring Start Menu shortcuts and uninstaller registration..."
 
-# Stop any running GLOOM instances so files are not locked during installation
-Stop-Process -Name "gloom" -Force -ErrorAction SilentlyContinue
-Stop-Process -Name "GLOOM" -Force -ErrorAction SilentlyContinue
-
 $arguments = if ($Interactive) { "" } else { "--auto-install" }
 $process = Start-Process -FilePath $tempExe -ArgumentList $arguments -PassThru
-$exited = $process.WaitForExit(90000)
+$exited = $process.WaitForExit(600000)
 if (-not $exited) {
-    try { $process.Kill() } catch {}
+    Write-Fail "Setup is still running. It was left open so Windows can finish the installation safely."
+    exit 1
 }
 
 $possiblePaths = @(
@@ -106,8 +127,8 @@ $possiblePaths = @(
 )
 $installPath = $possiblePaths | Where-Object { Test-Path $_ } | Select-Object -First 1
 
-if ($process.ExitCode -eq 0 -or $installPath) {
-    Remove-Item $tempExe -Force -ErrorAction SilentlyContinue
+if ($process.ExitCode -eq 0 -and $installPath) {
+    Remove-Item $tempExe, $tempChecksum -Force -ErrorAction SilentlyContinue
 
     Write-Host @"
 
@@ -131,6 +152,7 @@ if ($process.ExitCode -eq 0 -or $installPath) {
 "@ -ForegroundColor DarkGray
 
 } else {
+    Remove-Item $tempExe, $tempChecksum -Force -ErrorAction SilentlyContinue
     Write-Fail "Setup wizard exited with code $($process.ExitCode)"
     exit $process.ExitCode
 }

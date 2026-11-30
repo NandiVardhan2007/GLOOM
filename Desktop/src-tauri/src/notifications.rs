@@ -36,7 +36,9 @@ pub fn start_notification_listener(app_handle: AppHandle) {
         use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds};
 
         let Ok(listener) = UserNotificationListener::Current() else {
-            crate::diagnostics::log("notifications: UserNotificationListener not supported on this OS");
+            crate::diagnostics::log(
+                "notifications: UserNotificationListener not supported on this OS",
+            );
             return;
         };
 
