@@ -380,7 +380,7 @@ fn is_ours(group: &serde_json::Value) -> bool {
             hook["args"][0].as_str() == Some("agent")
                 && hook["command"].as_str().is_some_and(|c| {
                     let lower = c.to_ascii_lowercase();
-                    lower.contains("gloom") || lower.contains("gloom")
+                    lower.contains("gloom")
                 })
         })
     })
@@ -781,6 +781,9 @@ pub fn run_cli(args: &[String]) -> Option<i32> {
         }
         Some("remove-hooks") => {
             set_hooks(false);
+            // The uninstaller calls this after stopping GLOOM, possibly by force.
+            crate::native_uninstall::restore_taskbar_if_left_hidden();
+            crate::native_uninstall::remove_autostart();
             return Some(0);
         }
         _ => {}

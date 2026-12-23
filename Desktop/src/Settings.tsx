@@ -5,6 +5,7 @@ import { Effect, EffectState } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Settings, Palette, PanelTop, Monitor, Layers, Info, Bug } from "lucide-react";
+import { crashRecovery } from "./crashRecovery";
 import { WindowControls } from "./components/WindowControls";
 import {
   useSettings,
@@ -241,6 +242,8 @@ function SettingsApp() {
               togglePanelControlCenter={settings.togglePanelControlCenter}
               panelShelf={settings.panelShelf}
               togglePanelShelf={settings.togglePanelShelf}
+              panelClipboard={settings.panelClipboard}
+              togglePanelClipboard={settings.togglePanelClipboard}
               panelStatus={settings.panelStatus}
               togglePanelStatus={settings.togglePanelStatus}
               panelOrder={settings.panelOrder}
@@ -364,7 +367,7 @@ function SettingsApp() {
   );
 }
 
-createRoot(document.getElementById("root") as HTMLElement).render(
+createRoot(document.getElementById("root") as HTMLElement, crashRecovery).render(
   <StrictMode>
     <SettingsApp />
   </StrictMode>

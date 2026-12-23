@@ -5,6 +5,7 @@ import { Effect, EffectState } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { Check, ChevronLeft, ChevronRight, RefreshCw, Settings as SettingsIcon } from "lucide-react";
+import { crashRecovery } from "./crashRecovery";
 import { WindowControls } from "./components/WindowControls";
 import { initTheme } from "./theme";
 import { useCaldav, type CalEvent } from "./hooks/useCaldav";
@@ -525,7 +526,7 @@ function AgendaView({ today, events, time, onOpen }: { today: Date; events: CalE
   );
 }
 
-createRoot(document.getElementById("root") as HTMLElement).render(
+createRoot(document.getElementById("root") as HTMLElement, crashRecovery).render(
   <StrictMode>
     <CalendarWindow />
   </StrictMode>,

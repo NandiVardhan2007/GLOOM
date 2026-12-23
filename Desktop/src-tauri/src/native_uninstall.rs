@@ -67,14 +67,14 @@ pub fn is_elevated() -> bool {
     }
 }
 
-fn relaunch_elevated(exe: &Path) -> bool {
+pub fn run_elevated(exe: &Path, args: &str) -> bool {
     let exe_w: Vec<u16> = exe
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
     let verb_w = wide("runas");
-    let args_w = wide("--uninstall");
+    let args_w = wide(args);
     let result = unsafe {
         ShellExecuteW(
             None,
@@ -126,7 +126,7 @@ fn stop_running_gloom() {
     }
 }
 
-fn restore_taskbar_if_left_hidden() {
+pub fn restore_taskbar_if_left_hidden() {
     let Ok(appdata) = std::env::var("APPDATA") else {
         return;
     };
@@ -166,24 +166,22 @@ fn remove_registry(all_users: bool) {
         };
         let subkey_w = wide(UNINSTALL_SUBKEY);
         let _ = RegDeleteTreeW(root, PCWSTR(subkey_w.as_ptr()));
-        for install_key_str in [r"Software\nandu\gloom", r"Software\nandu\gloom"] {
-            let install_key = wide(install_key_str);
-            let _ = RegDeleteTreeW(root, PCWSTR(install_key.as_ptr()));
-        }
+        let install_key = wide(r"Software\nandu\gloom");
+        let _ = RegDeleteTreeW(root, PCWSTR(install_key.as_ptr()));
+    }
+}
 
+pub fn remove_autostart() {
+    crate::startup::delete_task();
+    unsafe {
         let run_key = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
         let approved_key =
             wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
-        for app_name in ["gloom", "gloom"] {
-            let value = wide(app_name);
+        let value = wide("gloom");
+        for key in [run_key, approved_key] {
             let _ = RegDeleteKeyValueW(
                 HKEY_CURRENT_USER,
-                PCWSTR(run_key.as_ptr()),
-                PCWSTR(value.as_ptr()),
-            );
-            let _ = RegDeleteKeyValueW(
-                HKEY_CURRENT_USER,
-                PCWSTR(approved_key.as_ptr()),
+                PCWSTR(key.as_ptr()),
                 PCWSTR(value.as_ptr()),
             );
         }
@@ -232,7 +230,7 @@ pub fn run() {
     let all_users = crate::uninstall_registry::install_scope(&install_dir).unwrap_or(false);
 
     if all_users && !is_elevated() {
-        if !relaunch_elevated(&exe) {
+        if !run_elevated(&exe, "--uninstall") {
             message("GLOOM was installed for all users, so uninstalling it needs administrator permission.", MB_OK | MB_ICONINFORMATION);
         }
         return;
@@ -250,6 +248,7 @@ pub fn run() {
     restore_taskbar_if_left_hidden();
     remove_shortcuts(all_users);
     remove_registry(all_users);
+    remove_autostart();
 
     let run_once = if all_users {
         r"HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce"

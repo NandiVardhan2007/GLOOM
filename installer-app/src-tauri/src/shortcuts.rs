@@ -1,6 +1,9 @@
 use std::path::Path;
 use windows::core::{Interface, PCWSTR};
-use windows::Win32::System::Com::{CoCreateInstance, IPersistFile, CLSCTX_ALL};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_ALL,
+    COINIT_MULTITHREADED,
+};
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 
 fn wide(s: &str) -> Vec<u16> {
@@ -8,6 +11,22 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 pub fn create_shortcut(
+    lnk_path: &Path,
+    target: &Path,
+    args: &str,
+    icon: &Path,
+    description: &str,
+) -> windows::core::Result<()> {
+    // Runs on a worker thread, which has no COM apartment of its own.
+    let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let result = save_shortcut(lnk_path, target, args, icon, description);
+    if com {
+        unsafe { CoUninitialize() };
+    }
+    result
+}
+
+fn save_shortcut(
     lnk_path: &Path,
     target: &Path,
     args: &str,

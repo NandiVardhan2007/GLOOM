@@ -162,6 +162,9 @@ export function useSettings() {
   const [panelShelf, setPanelShelf] = useState(
     () => localStorage.getItem("gloom-panel-shelf-enabled") !== "false"
   );
+  const [panelClipboard, setPanelClipboard] = useState(
+    () => localStorage.getItem("gloom-panel-clipboard-enabled") !== "false"
+  );
   const [dockTaskView, setDockTaskView] = useState(
     () => localStorage.getItem("gloom-dock-taskview-enabled") === "true"
   );
@@ -311,6 +314,7 @@ export function useSettings() {
       apply(getVal("gloom-dock-show-desktop-corner"), setDockShowDesktop, readBool);
       apply(getVal("gloom-panel-control-center-enabled"), setPanelControlCenter, (v) => v !== "false");
       apply(getVal("gloom-panel-shelf-enabled"), setPanelShelf, (v) => v !== "false");
+      apply(getVal("gloom-panel-clipboard-enabled"), setPanelClipboard, (v) => v !== "false");
       apply(getVal("gloom-panel-status-enabled"), setPanelStatus, (v) => v !== "false");
       apply(getVal("gloom-panel-order"), setPanelOrder, (v) => parsePanelOrder(v));
       apply(getVal("gloom-cc-layout"), setCcLayout, (v) => parseCcLayout(v));
@@ -424,6 +428,7 @@ export function useSettings() {
     "gloom-dock-show-desktop-corner": setDockShowDesktop,
     "gloom-panel-control-center-enabled": (v) => setPanelControlCenter(v !== false && v !== "false"),
     "gloom-panel-shelf-enabled": (v) => setPanelShelf(v !== false && v !== "false"),
+    "gloom-panel-clipboard-enabled": (v) => setPanelClipboard(v !== false && v !== "false"),
     "gloom-panel-status-enabled": (v) => setPanelStatus(v !== false && v !== "false"),
     "gloom-panel-order": (v) => setPanelOrder(parsePanelOrder(v === null ? null : String(v))),
     "gloom-cc-layout": (v) => setCcLayout(parseCcLayout(v === null ? null : String(v))),
@@ -870,6 +875,12 @@ export function useSettings() {
     const next = !panelShelf;
     setPanelShelf(next);
     saveSetting("gloom-panel-shelf-enabled", String(next));
+  };
+
+  const togglePanelClipboard = () => {
+    const next = !panelClipboard;
+    setPanelClipboard(next);
+    saveSetting("gloom-panel-clipboard-enabled", String(next));
   };
 
   const toggleDockTaskView = () => {
@@ -1365,6 +1376,8 @@ export function useSettings() {
     togglePanelControlCenter,
     panelShelf,
     togglePanelShelf,
+    panelClipboard,
+    togglePanelClipboard,
     panelStatus,
     togglePanelStatus,
     panelOrder,

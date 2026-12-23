@@ -9,9 +9,7 @@ try {
 } catch {}
 
 $Interactive = $false
-$NoLaunch = $false
 if ($args -contains "-Interactive") { $Interactive = $true }
-if ($args -contains "-NoLaunch") { $NoLaunch = $true }
 
 Clear-Host -ErrorAction SilentlyContinue
 
@@ -103,7 +101,7 @@ try {
     Write-Success "Downloaded payload ($sizeMB MB) verified against SHA-256 and PE headers"
 } catch {
     Remove-Item $tempExe, $tempChecksum -Force -ErrorAction SilentlyContinue
-    Write-Fail "Failed to download $downloadUrl. Please check your internet connection."
+    Write-Fail "Could not download and verify ${downloadUrl}: $($_.Exception.Message)"
     exit 1
 }
 
@@ -111,8 +109,10 @@ try {
 Write-Step "4" "Deploying GLOOM into system environment"
 Write-SubInfo "Configuring Start Menu shortcuts and uninstaller registration..."
 
-$arguments = if ($Interactive) { "" } else { "--auto-install" }
-$process = Start-Process -FilePath $tempExe -ArgumentList $arguments -PassThru
+# The wizard starts GLOOM itself when it finishes. Start-Process rejects an empty argument list.
+$launch = @{ FilePath = $tempExe; PassThru = $true }
+if (-not $Interactive) { $launch.ArgumentList = "--auto-install" }
+$process = Start-Process @launch
 $exited = $process.WaitForExit(600000)
 if (-not $exited) {
     Write-Fail "Setup is still running. It was left open so Windows can finish the installation safely."
@@ -139,11 +139,6 @@ if ($process.ExitCode -eq 0 -and $installPath) {
  │  System Integration: Start Menu & Desktop Shortcut Registered │
  ╰──────────────────────────────────────────────────────────────╯
 "@ -ForegroundColor Cyan
-
-    if (-not $NoLaunch -and $installPath) {
-        Write-Host " 🚀 Launching GLOOM Dynamic Island..." -ForegroundColor Yellow
-        Start-Process -FilePath $installPath
-    }
 
     Write-Host @"
  💡 Quick Tips:

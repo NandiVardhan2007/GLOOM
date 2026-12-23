@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
@@ -14,7 +14,6 @@ pub struct ToastNotification {
 }
 
 static NOTIFICATION_LISTENER_ACTIVE: AtomicBool = AtomicBool::new(false);
-static LAST_SEEN_NOTIFICATION_ID: Mutex<Option<u32>> = Mutex::new(None);
 
 pub fn now_secs() -> u64 {
     SystemTime::now()
@@ -33,7 +32,7 @@ pub fn start_notification_listener(app_handle: AppHandle) {
         use windows::UI::Notifications::Management::{
             UserNotificationListener, UserNotificationListenerAccessStatus,
         };
-        use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds};
+        use windows::UI::Notifications::NotificationKinds;
 
         let Ok(listener) = UserNotificationListener::Current() else {
             crate::diagnostics::log(
@@ -63,104 +62,90 @@ pub fn start_notification_listener(app_handle: AppHandle) {
 
         crate::diagnostics::log("notifications: access granted, listening for toast notifications");
 
+        let mut seen: Option<HashSet<u32>> = None;
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(1000));
-
             if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
                 break;
             }
 
-            let Ok(op) = listener.GetNotificationsAsync(NotificationKinds::Toast) else {
-                continue;
-            };
-
-            let Ok(notifications) = op.get() else {
-                continue;
-            };
-
-            let Ok(size) = notifications.Size() else {
-                continue;
-            };
-
-            if size == 0 {
-                continue;
-            }
-
-            if let Ok(latest) = notifications.GetAt(size - 1) {
-                let Ok(id) = latest.Id() else {
-                    continue;
-                };
-
-                let mut last_id_guard = match LAST_SEEN_NOTIFICATION_ID.lock() {
-                    Ok(g) => g,
-                    Err(_) => continue,
-                };
-
-                if last_id_guard.is_none() {
-                    *last_id_guard = Some(id);
-                    continue;
-                }
-
-                if *last_id_guard == Some(id) {
-                    continue;
-                }
-
-                *last_id_guard = Some(id);
-                drop(last_id_guard);
-
-                let app_name = latest
-                    .AppInfo()
-                    .and_then(|info| info.DisplayInfo())
-                    .and_then(|disp| disp.DisplayName())
-                    .map(|h| h.to_string())
-                    .unwrap_or_else(|_| "Notification".to_string());
-
-                let mut title = String::new();
-                let mut body = String::new();
-
-                if let Ok(notification) = latest.Notification() {
-                    if let Ok(visual) = notification.Visual() {
-                        if let Ok(toast_generic) = KnownNotificationBindings::ToastGeneric() {
-                            if let Ok(binding) = visual.GetBinding(&toast_generic) {
-                                if let Ok(text_elements) = binding.GetTextElements() {
-                                    if let Ok(text_count) = text_elements.Size() {
-                                        if text_count > 0 {
-                                            if let Ok(t0) = text_elements.GetAt(0) {
-                                                if let Ok(text) = t0.Text() {
-                                                    title = text.to_string();
-                                                }
-                                            }
-                                        }
-                                        if text_count > 1 {
-                                            if let Ok(t1) = text_elements.GetAt(1) {
-                                                if let Ok(text) = t1.Text() {
-                                                    body = text.to_string();
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+            if let Some(current) = listener
+                .GetNotificationsAsync(NotificationKinds::Toast)
+                .and_then(|op| op.get())
+                .ok()
+                .map(|list| list.into_iter().collect::<Vec<_>>())
+            {
+                let ids: Vec<u32> = current.iter().filter_map(|n| n.Id().ok()).collect();
+                for id in fresh_ids(&mut seen, &ids) {
+                    let toast = current
+                        .iter()
+                        .find(|n| n.Id().is_ok_and(|other| other == id))
+                        .and_then(|n| read_toast(id, n));
+                    if let Some(toast) = toast {
+                        let _ = app_handle.emit("windows-toast-notification", &toast);
                     }
                 }
-
-                if title.is_empty() && body.is_empty() {
-                    continue;
-                }
-
-                let toast = ToastNotification {
-                    id,
-                    app_name,
-                    title,
-                    body,
-                    timestamp: now_secs(),
-                };
-
-                let _ = app_handle.emit("windows-toast-notification", &toast);
             }
+
+            std::thread::sleep(std::time::Duration::from_millis(1000));
         }
     });
+}
+
+/// Ids that were not there on the previous poll. The first poll only records
+/// what is already in the notification center. Comparing whole sets, not just
+/// the latest id, keeps a dismissed toast from bringing back the one below it.
+fn fresh_ids(seen: &mut Option<HashSet<u32>>, current: &[u32]) -> Vec<u32> {
+    let fresh = match seen {
+        Some(seen) => current
+            .iter()
+            .copied()
+            .filter(|id| !seen.contains(id))
+            .collect(),
+        None => Vec::new(),
+    };
+    *seen = Some(current.iter().copied().collect());
+    fresh
+}
+
+#[cfg(windows)]
+fn read_toast(
+    id: u32,
+    notification: &windows::UI::Notifications::UserNotification,
+) -> Option<ToastNotification> {
+    use windows::UI::Notifications::KnownNotificationBindings;
+
+    let app_name = notification
+        .AppInfo()
+        .and_then(|info| info.DisplayInfo())
+        .and_then(|display| display.DisplayName())
+        .map(|name| name.to_string())
+        .unwrap_or_else(|_| "Notification".to_string());
+
+    let lines = notification
+        .Notification()
+        .and_then(|n| n.Visual())
+        .and_then(|visual| visual.GetBinding(&KnownNotificationBindings::ToastGeneric()?))
+        .and_then(|binding| binding.GetTextElements())
+        .ok()?;
+    let line = |index| {
+        lines
+            .GetAt(index)
+            .and_then(|element| element.Text())
+            .map(|text| text.to_string())
+            .unwrap_or_default()
+    };
+    let (title, body) = (line(0), line(1));
+    if title.is_empty() && body.is_empty() {
+        return None;
+    }
+
+    Some(ToastNotification {
+        id,
+        app_name,
+        title,
+        body,
+        timestamp: now_secs(),
+    })
 }
 
 #[cfg(not(windows))]
@@ -176,6 +161,20 @@ pub fn get_notification_listener_status() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn announces_only_notifications_that_just_arrived() {
+        let mut seen = None;
+        assert!(fresh_ids(&mut seen, &[1, 2]).is_empty());
+        assert_eq!(fresh_ids(&mut seen, &[1, 2, 3]), [3]);
+        // Dismissing the newest must not announce the older one again.
+        assert!(fresh_ids(&mut seen, &[1, 2]).is_empty());
+
+        // The first notification after an empty notification center counts.
+        let mut seen = None;
+        assert!(fresh_ids(&mut seen, &[]).is_empty());
+        assert_eq!(fresh_ids(&mut seen, &[7]), [7]);
+    }
 
     #[test]
     fn test_toast_notification_serialization() {

@@ -680,5 +680,13 @@
   "notch.agentSound.custom": "Votre propre son",
   "notch.agentSound.play": "Lire",
   "notch.agentSound.choose": "Choisir un fichier",
-  "notch.agentSound.reset": "Réinitialiser"
+  "notch.agentSound.reset": "Réinitialiser",
+  "clipboard.empty": "Le texte copié apparaît ici",
+  "panel.clipboard": "Presse-papiers",
+  "edgeArea.label": "Zone de survol du bord",
+  "edgeArea.full": "Tout le bord de l'écran",
+  "edgeArea.narrow": "Seulement à proximité",
+  "edgeArea.notch.desc": "Où toucher le bord supérieur ouvre le notch en modes Intelligent et Discret. « Seulement à proximité » ignore le reste du bord, comme les coins.",
+  "edgeArea.dock.desc": "Où toucher le bord inférieur affiche le dock en modes Intelligent et Discret. « Seulement à proximité » ignore le reste du bord, comme les coins.",
+  "tabs.diagnostics": "Diagnostic"
 }

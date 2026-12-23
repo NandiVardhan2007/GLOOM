@@ -124,6 +124,8 @@ fn github_http_client(user_agent: String, timeout: Duration) -> Result<reqwest::
     let client = reqwest::Client::builder()
         .user_agent(user_agent)
         .timeout(timeout)
+        .connect_timeout(Duration::from_secs(30))
+        .read_timeout(Duration::from_secs(60))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 5 {
                 return attempt.error("too many redirects");
@@ -444,6 +446,11 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
     UPDATE_BUSY.store(false, Ordering::SeqCst);
     if let Err(e) = &result {
         crate::diagnostics::log(&format!("update install failed: {e}"));
+        // Every failure must close the full-screen progress overlay.
+        let _ = app.emit(
+            "auto-update-status",
+            serde_json::json!({ "status": "done" }),
+        );
     }
     result
 }
@@ -501,14 +508,6 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
     let temp_installer =
         download_verified_installer(app, &download_url, &version, expected_hash).await?;
 
-    let _ = app.emit(
-        "auto-update-status",
-        serde_json::json!({
-            "status": "downloading",
-            "progress": 0
-        }),
-    );
-
     crate::diagnostics::log("update: download complete, launching installer");
 
     let _ = app.emit(
@@ -523,30 +522,67 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
     let install_dir = current_exe.parent().unwrap_or(std::path::Path::new(""));
     let all_users = crate::uninstall_registry::install_scope(install_dir).unwrap_or(false);
 
-    let mut cmd = std::process::Command::new(&temp_installer);
-    cmd.arg("--auto-install");
-    cmd.arg(format!("--install-dir={}", install_dir.display()));
-    cmd.arg(format!("--wait-pid={}", std::process::id()));
-    cmd.arg("--cleanup-self");
+    let mut args = vec![
+        "--auto-install".to_string(),
+        format!("--install-dir={}", install_dir.display()),
+        format!("--wait-pid={}", std::process::id()),
+        "--cleanup-self".to_string(),
+    ];
     if all_users {
-        cmd.arg("--all-users");
+        args.push("--all-users".to_string());
     }
 
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x01000000;
-        cmd.creation_flags(CREATE_BREAKAWAY_FROM_JOB);
-    }
-
-    if let Err(error) = cmd.spawn() {
+    if let Err(error) = launch_installer(&temp_installer, &args, all_users) {
         let _ = std::fs::remove_file(&temp_installer);
-        return Err(format!("failed to spawn installer: {error}"));
+        return Err(error);
     }
 
     crate::state::SHUTTING_DOWN.store(true, Ordering::Relaxed);
+    // Exiting here skips the normal shutdown path, so give the taskbar back first.
+    crate::utils::set_taskbar_visibility(true, true);
     app.cleanup_before_exit();
     std::process::exit(0);
+}
+
+fn launch_installer(
+    installer: &std::path::Path,
+    args: &[String],
+    all_users: bool,
+) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+
+    if all_users && !crate::native_uninstall::is_elevated() {
+        // Ask for permission before GLOOM exits, so declining leaves it running.
+        let args = args
+            .iter()
+            .map(|arg| quote_arg(arg))
+            .collect::<Vec<_>>()
+            .join(" ");
+        return if crate::native_uninstall::run_elevated(installer, &args) {
+            Ok(())
+        } else {
+            Err("administrator permission is needed to update an all-users install".into())
+        };
+    }
+
+    let spawn = |flags: u32| {
+        std::process::Command::new(installer)
+            .args(args)
+            .creation_flags(flags)
+            .spawn()
+    };
+    // Some launchers put GLOOM in a job that forbids breaking away.
+    spawn(CREATE_BREAKAWAY_FROM_JOB)
+        .or_else(|_| spawn(0))
+        .map(|_| ())
+        .map_err(|error| format!("failed to start the installer: {error}"))
+}
+
+/// Backslashes before the closing quote must be doubled, or they escape it.
+fn quote_arg(arg: &str) -> String {
+    let trailing = arg.len() - arg.trim_end_matches('\\').len();
+    format!("\"{arg}{}\"", "\\".repeat(trailing))
 }
 
 async fn fetch_installer_checksum(
@@ -613,7 +649,8 @@ async fn download_verified_installer(
 ) -> Result<PathBuf, String> {
     let client = github_http_client(
         format!("GLOOM/{}", app.package_info().version),
-        Duration::from_secs(300),
+        // Generous, for slow connections; a stalled one hits the read timeout instead.
+        Duration::from_secs(30 * 60),
     )?;
     let mut response = client
         .get(url)
@@ -802,17 +839,29 @@ pub async fn run_startup_check(app: AppHandle) {
             serde_json::json!({ "status": "done" }),
         );
     } else if auto_update && ready_to_install(&result) {
-        if install(&app).await.is_err() {
-            let _ = app.emit(
-                "auto-update-status",
-                serde_json::json!({ "status": "done" }),
-            );
-        }
+        let _ = install(&app).await;
     } else if auto_update {
         let _ = app.emit(
             "auto-update-status",
             serde_json::json!({ "status": "done" }),
         );
+    }
+}
+
+/// Runs the startup check, then keeps the update badge current on PCs that
+/// stay on for days. Only startup auto-installs, so an update never interrupts work.
+pub async fn run_update_checks(app: AppHandle) {
+    run_startup_check(app.clone()).await;
+    loop {
+        // `check` itself goes online at most once per CHECK_INTERVAL_SECS. The hourly
+        // wake-up picks that up after sleep and retries sooner when offline.
+        tokio::time::sleep(Duration::from_secs(60 * 60)).await;
+        let known = get_update_state(app.clone());
+        if let Ok(result) = check(&app, false).await {
+            if result.available && result.version != known.version {
+                let _ = app.emit("update-available", &result);
+            }
+        }
     }
 }
 
@@ -941,6 +990,15 @@ mod tests {
         assert!(
             parse_sha256_sidecar("bad  GLOOM-Setup-2.8.0.exe", "GLOOM-Setup-2.8.0.exe").is_err()
         );
+    }
+
+    #[test]
+    fn quotes_installer_arguments() {
+        assert_eq!(
+            quote_arg(r"--install-dir=C:\Program Files\GLOOM"),
+            r#""--install-dir=C:\Program Files\GLOOM""#
+        );
+        assert_eq!(quote_arg(r"--install-dir=D:\"), r#""--install-dir=D:\\""#);
     }
 
     #[test]

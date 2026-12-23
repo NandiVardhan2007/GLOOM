@@ -567,9 +567,9 @@
   "cc.brightness": "Brillo",
   "cc.tip.ethernet": "Abrir la configuración de Ethernet",
   "cc.tip.wifi": "Activar o desactivar el Wi-Fi. Clic derecho para elegir una red",
-  "cc.tip.dockMode": "Cambiar el dock entre Fijo, Inteligente y Peek",
+  "cc.tip.dockMode": "Cambiar el dock entre Fijo, Inteligente y Oculto",
   "cc.tip.bluetooth": "Activar o desactivar Bluetooth. Clic derecho para ver dispositivos",
-  "cc.tip.notchMode": "Cambiar el notch entre Fijo, Inteligente y Peek",
+  "cc.tip.notchMode": "Cambiar el notch entre Fijo, Inteligente y Oculto",
   "cc.tip.brightness": "Desplaza para cambiar el brillo de la pantalla",
   "dualClock.sameTime": "Misma hora que aquí",
   "dualClock.ahead": "{amount} por delante",
@@ -680,5 +680,13 @@
   "notch.agentSound.custom": "Tu propio sonido",
   "notch.agentSound.play": "Reproducir",
   "notch.agentSound.choose": "Elegir archivo",
-  "notch.agentSound.reset": "Restablecer"
+  "notch.agentSound.reset": "Restablecer",
+  "clipboard.empty": "El texto copiado aparecerá aquí",
+  "panel.clipboard": "Portapapeles",
+  "edgeArea.label": "Zona de activación del borde",
+  "edgeArea.full": "Todo el borde de la pantalla",
+  "edgeArea.narrow": "Solo cerca",
+  "edgeArea.notch.desc": "Dónde tocar el borde superior abre el notch en los modos Inteligente y Oculto. «Solo cerca» ignora el resto del borde, como las esquinas.",
+  "edgeArea.dock.desc": "Dónde tocar el borde inferior muestra el dock en los modos Inteligente y Oculto. «Solo cerca» ignora el resto del borde, como las esquinas.",
+  "tabs.diagnostics": "Diagnóstico"
 }

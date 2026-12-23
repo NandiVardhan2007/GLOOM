@@ -46,6 +46,11 @@ fn save_history(app: &AppHandle, items: &[ClipboardItem]) {
     }
 }
 
+/// The panel's switch in settings also controls recording: off means nothing is kept.
+pub fn enabled(app: &AppHandle) -> bool {
+    crate::utils::get_setting_str(app, "gloom-panel-clipboard-enabled").as_deref() != Some("false")
+}
+
 pub fn push_clip_internal(history: &mut Vec<ClipboardItem>, text: String) -> bool {
     let trimmed = text.trim();
     if trimmed.is_empty() {
@@ -64,7 +69,7 @@ pub fn push_clip_internal(history: &mut Vec<ClipboardItem>, text: String) -> boo
 
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
+        .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
 
     let char_count = text.chars().count();
@@ -88,6 +93,9 @@ pub fn push_clip_internal(history: &mut Vec<ClipboardItem>, text: String) -> boo
 }
 
 pub fn add_clip(app: &AppHandle, text: String) {
+    if !enabled(app) {
+        return;
+    }
     let mut history = match CLIPBOARD_HISTORY.lock() {
         Ok(guard) => guard,
         Err(_) => return,
@@ -104,13 +112,53 @@ pub fn add_clip(app: &AppHandle, text: String) {
     let _ = app.emit("clipboard-history-updated", &items_clone);
 }
 
+/// Password managers mark what they copy so clipboard tools leave it alone.
+/// The clipboard must already be open.
+#[cfg(windows)]
+unsafe fn marked_as_private() -> bool {
+    use windows::core::w;
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::DataExchange::{
+        GetClipboardData, IsClipboardFormatAvailable, RegisterClipboardFormatW,
+    };
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+
+    for name in [
+        w!("ExcludeClipboardContentFromMonitorProcessing"),
+        w!("Clipboard Viewer Ignore"),
+    ] {
+        if IsClipboardFormatAvailable(RegisterClipboardFormatW(name)).is_ok() {
+            return true;
+        }
+    }
+
+    let allowed = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
+    if IsClipboardFormatAvailable(allowed).is_err() {
+        return false;
+    }
+    let Ok(handle) = GetClipboardData(allowed) else {
+        return true;
+    };
+    let memory = HGLOBAL(handle.0);
+    if GlobalSize(memory) < std::mem::size_of::<u32>() {
+        return true;
+    }
+    let value = GlobalLock(memory) as *const u32;
+    if value.is_null() {
+        return true;
+    }
+    let private = value.read_unaligned() == 0;
+    let _ = GlobalUnlock(memory);
+    private
+}
+
 #[cfg(windows)]
 pub fn read_win32_clipboard_text() -> Option<String> {
     use windows::Win32::Foundation::HGLOBAL;
     use windows::Win32::System::DataExchange::{
         CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
     };
-    use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 
     const CF_UNICODETEXT: u32 = 13;
 
@@ -129,7 +177,7 @@ pub fn read_win32_clipboard_text() -> Option<String> {
         }
 
         let result = (|| {
-            if IsClipboardFormatAvailable(CF_UNICODETEXT).is_err() {
+            if IsClipboardFormatAvailable(CF_UNICODETEXT).is_err() || marked_as_private() {
                 return None;
             }
 
@@ -145,12 +193,11 @@ pub fn read_win32_clipboard_text() -> Option<String> {
             }
 
             let u16_ptr = ptr as *const u16;
+            // Apps don't always terminate the text, so never read past the allocation.
+            let limit = (GlobalSize(hglobal) / 2).min(500_000);
             let mut len = 0;
-            while *u16_ptr.add(len) != 0 {
+            while len < limit && *u16_ptr.add(len) != 0 {
                 len += 1;
-                if len > 500_000 {
-                    break;
-                }
             }
 
             let slice = std::slice::from_raw_parts(u16_ptr, len);
@@ -227,6 +274,42 @@ pub fn clear_clipboard_history(app: AppHandle) -> Result<(), String> {
     save_history(&app, &[]);
     let _ = app.emit("clipboard-history-updated", Vec::<ClipboardItem>::new());
     Ok(())
+}
+
+/// The notch never takes focus, and browsers refuse clipboard access to an
+/// unfocused page, so the copy happens here.
+#[tauri::command]
+pub fn copy_text(text: String) -> Result<(), String> {
+    use windows::Win32::Foundation::{GlobalFree, HANDLE};
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    };
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+
+    const CF_UNICODETEXT: u32 = 13;
+    let utf16: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let memory =
+            GlobalAlloc(GMEM_MOVEABLE, utf16.len() * 2).map_err(|e| format!("copy failed: {e}"))?;
+        let target = GlobalLock(memory) as *mut u16;
+        let written = if target.is_null() || OpenClipboard(None).is_err() {
+            Err("the clipboard is in use by another app".to_string())
+        } else {
+            std::ptr::copy_nonoverlapping(utf16.as_ptr(), target, utf16.len());
+            let _ = GlobalUnlock(memory);
+            let result = EmptyClipboard()
+                .and_then(|_| SetClipboardData(CF_UNICODETEXT, Some(HANDLE(memory.0))))
+                .map(|_| ())
+                .map_err(|e| format!("copy failed: {e}"));
+            let _ = CloseClipboard();
+            result
+        };
+        // Once it is set, the clipboard owns the memory.
+        if written.is_err() {
+            let _ = GlobalFree(Some(memory));
+        }
+        written
+    }
 }
 
 #[tauri::command]

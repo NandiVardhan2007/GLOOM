@@ -686,5 +686,7 @@
   "notch.agentSound.custom": "Własny dźwięk",
   "notch.agentSound.play": "Odtwórz",
   "notch.agentSound.choose": "Wybierz plik",
-  "notch.agentSound.reset": "Resetuj"
+  "notch.agentSound.reset": "Resetuj",
+  "clipboard.empty": "Skopiowany tekst pojawi się tutaj",
+  "panel.clipboard": "Schowek"
 }

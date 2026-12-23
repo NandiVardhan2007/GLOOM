@@ -129,7 +129,6 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![]),
@@ -225,6 +224,7 @@ fn main() {
             uninstall_gloom,
             get_diagnostics,
             open_log_folder,
+            log_ui_error,
             set_hitbox_logging,
             get_hitbox_logging,
             get_volume,
@@ -238,6 +238,7 @@ fn main() {
             clear_volume_mixer_rect,
             save_setting,
             load_settings,
+            settings_file_readable,
             reset_settings,
             capture_window_thumbnail,
             set_live_thumbnails,
@@ -275,7 +276,6 @@ fn main() {
             kill_process,
             export_settings,
             import_settings,
-            reset_settings,
             export_settings_dialog,
             import_settings_dialog,
             updater::check_for_updates,
@@ -290,11 +290,14 @@ fn main() {
             ics::ics_detect,
             clipboard::get_clipboard_history,
             clipboard::clear_clipboard_history,
+            clipboard::copy_text,
             clipboard::request_notch_keyboard_focus,
             notifications::get_notification_listener_status
         ])
         .setup(|app| {
             startup::mark("setup started");
+            // Everything below may read a setting.
+            crate::utils::init_settings_cache(app.handle());
             clipboard::start_clipboard_monitor(app.handle().clone());
             notifications::start_notification_listener(app.handle().clone());
             hotkeys::start(app.handle().clone());
@@ -302,10 +305,7 @@ fn main() {
             // Crash-recovery: if a previous session was force-killed while the native
             // taskbar was hidden, restore it now. Runs before the frontend re-hides it
             // (init_dock fires after a delay), so the flag must be removed first.
-            if std::env::var_os("GLOOM_RESTARTING").is_some()
-                || std::env::var_os("GLOOM_RESTARTING").is_some()
-            {
-                std::env::remove_var("GLOOM_RESTARTING");
+            if std::env::var_os("GLOOM_RESTARTING").is_some() {
                 std::env::remove_var("GLOOM_RESTARTING");
                 RELAUNCHED.store(true, Ordering::Relaxed);
             } else if taskbar_marker_exists() {
@@ -314,7 +314,6 @@ fn main() {
                 NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
             }
 
-            crate::utils::init_settings_cache(app.handle());
             agent_api::start(app.handle().clone());
 
             #[cfg(not(debug_assertions))]
@@ -326,7 +325,7 @@ fn main() {
             {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    updater::run_startup_check(app_handle).await;
+                    updater::run_update_checks(app_handle).await;
                 });
             }
 

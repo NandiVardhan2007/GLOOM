@@ -15,7 +15,7 @@
     <a href="https://github.com/NandiVardhan2007/GLOOM/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/NandiVardhan2007/GLOOM/build.yml?style=flat&label=Build&logo=githubactions&logoColor=white" alt="Build Status" /></a>
     <a href="https://microsoft.com/windows"><img src="https://img.shields.io/badge/Platform-Windows%2011%20%7C%2010-0078d4?style=flat&logo=windows&logoColor=white" alt="Windows Platform" /></a>
     <a href="https://tauri.app"><img src="https://img.shields.io/badge/Stack-Tauri%20v2%20%7C%20Rust%20%7C%20React%2019-ffc13b?style=flat&logo=rust&logoColor=black" alt="Technology Stack" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-success?style=flat" alt="MIT License" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-success?style=flat" alt="GPL-3.0 License" /></a>
   </p>
 
   <p align="center">
@@ -48,7 +48,7 @@ flowchart TD
         Hook["Low-Level Input Hooks<br/>(WH_MOUSE_LL / Lock-Free Atomics)"]
         Region["GDI Window Region Masking<br/>(SetWindowRgn / HRGN Clipping)"]
         Audio["WASAPI Audio Loopback<br/>(Direct3D 11 / FFT Processing)"]
-        Clipboard["Win32 Clipboard Monitor<br/>(WM_CLIPBOARDUPDATE Ring Buffer)"]
+        Clipboard["Win32 Clipboard Monitor<br/>(Sequence-Number Polling / Local History)"]
         Telemetry["System Telemetry Collector<br/>(Win32 Performance & Network APIs)"]
         Sync["CalDAV & ICS Sync Engine<br/>(RFC 4791 / RFC 5545)"]
         Updater["GitHub Releases Auto-Updater<br/>(HTTP Chunk Streaming / Detached Spawn)"]
@@ -72,7 +72,7 @@ flowchart TD
 
 ### Key Technical Characteristics
 
-- **Direct3D 11 and GPU Rasterization**: Configured with low-level Chromium rasterization flags (`--enable-gpu-rasterization`, `--enable-zero-copy`, `--ignore-gpu-blocklist`) for hardware-accelerated SVG, blur, and layout compositing.
+- **Low-Memory WebView2 Setup**: Runs the UI windows in a single renderer process with trimmed caches; an optional Ultra mode also turns GPU compositing off to save more RAM.
 - **Lock-Free Atomic Input Processing**: Mouse coordinates and monitor boundaries are processed via atomic primitives (`AtomicI32`, `AtomicU32`, `AtomicBool`), preventing mutex contention within the 1000 Hz `WH_MOUSE_LL` hook.
 - **Strict Bounded Region Clipping**: Dynamically synchronizes Win32 `HRGN` bounds with the active frontend capsule geometry. Outside areas pass clicks directly to desktop shortcuts, application windows, and taskbar icons.
 - **Full-Screen Detection**: Monitors the active foreground window state via Win32 APIs, automatically suppressing overlay rendering when exclusive full-screen 3D games, presentations, or video players gain focus.
@@ -86,11 +86,12 @@ flowchart TD
 The primary interaction surface anchors at the upper screen boundary, expanding dynamically to present glanceable telemetry and controls:
 
 - **Media Subsystem**: Intercepts active playback sessions via Windows GSMTC (Global System Media Transport Controls) and captures output frequencies through WASAPI loopback. Features real-time HSL dominant color extraction, multi-mode visualizers (frequency bars, liquid wave, breathing aura), mouse wheel volume scrubbing, and fine-grained seek scrubbers.
-- **Productivity Drawer**: Houses a Win32 clipboard history monitor listening to `WM_CLIPBOARDUPDATE`, maintaining an in-memory ring buffer with deduplication and JSON persistence. Includes a persistent scratchpad with auto-save and dynamic keyboard focus acquisition (`request_notch_keyboard_focus`) that temporarily toggles `WS_EX_NOACTIVATE` and returns focus upon blur.
+- **Clipboard Panel**: Keeps the last 30 copied texts, one click away from being copied again. Copies that password managers mark as private are never recorded. The history is stored unencrypted on this PC only; turning the panel off in Settings > Notch stops recording and deletes it.
+- **Shelf**: Holds files and text dropped on the notch until they are dragged out again.
 - **System Telemetry**: Reads real-time hardware telemetry via `GetSystemTimes` (CPU load), `GlobalMemoryStatusEx` (physical and virtual RAM allocation), `GetDiskFreeSpaceExW` (storage capacity), and `GetIfTable2` (network interface throughput).
 - **Control Center**: Provides quick toggles for Wi-Fi network scanning, Bluetooth peripheral enumeration, per-app Core Audio session volume sliders, display brightness, and system power actions.
 - **Toast Notifications**: Receives system notifications via WinRT `UserNotificationListener`, extracting application identity and body text from adaptive visual trees to present non-intrusive alert banners.
-- **Live Activity Tracking**: Monitors active downloads across supported web browsers using a file-system directory watcher, displaying real-time transfer progress.
+- **Agent Activity**: Shows what a coding agent such as Claude Code is doing, and lets you answer its questions from the notch.
 
 ### 2. Fluid Magnifying Desktop Dock
 
@@ -215,11 +216,12 @@ npm run tauri build -- --no-bundle
 Before submitting changes, run the test suites across both frontend and backend layers:
 
 ```powershell
-# Run frontend unit tests (38 tests across 8 suites)
+# Run frontend unit tests
 npm test --prefix Desktop
 
-# Run backend Rust unit tests (44 unit tests)
+# Run backend and installer Rust unit tests
 cargo test --manifest-path Desktop/src-tauri/Cargo.toml
+cargo test --manifest-path installer-app/src-tauri/Cargo.toml
 ```
 
 ---
@@ -232,13 +234,13 @@ GLOOM/
 ├── assets/                   # Vector SVG brand assets (adaptive dark/light)
 ├── Desktop/                  # Primary desktop application workspace
 │   ├── src/                  # React 19 frontend (Dynamic Island, Dock, Settings, Calendar)
-│   │   ├── components/       # DynamicIsland, Dock, ProductivityDrawer, Navigation
+│   │   ├── components/       # Notch panels: clipboard, shelf, calendar, connections
 │   │   ├── hooks/            # Media, telemetry, and settings synchronization hooks
 │   │   ├── icons/            # SVG system icons
 │   │   └── settings/         # 11-category settings tabs and fuzzy search engine
 │   └── src-tauri/            # Rust native backend
 │       └── src/              # Win32 services, Direct3D, WASAPI, CalDAV, updater
-├── installer/                # Native NSIS fallback packaging assets
+├── installer/                # Legacy NSIS and Inno Setup packaging assets (not used by CI)
 ├── installer-app/            # Standalone Tauri v2 setup wizard and uninstaller
 ├── scripts/                  # Automated build, installation, and release scripts
 └── tests/                    # Integration, IPC contract, and geometry test suites
@@ -257,8 +259,10 @@ GLOOM is maintained as an independent open-source project. If GLOOM enhances you
 
 ## License
 
-This project is licensed under the terms of the [MIT License](LICENSE).
+GLOOM is licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only).
 
-```
 Copyright (c) 2026 GLOOM Contributors
-```
+
+### Credits
+
+Includes code from [Nectar](https://github.com/kua8/Nectar) (GPL-3.0) by kua8 and contributors, modified for GLOOM since November 2026. Nectar began as a fork of [Bloom](https://github.com/SehajveerSingh2005/bloom) by Sehajveer Singh.

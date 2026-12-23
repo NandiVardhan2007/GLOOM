@@ -1,6 +1,6 @@
 [package]
 name = "gloom"
-version = "2.8.1"
+version = "2.8.2"
 description = "GLOOM: Dynamic Island & Dock"
 authors = ["Nandu"]
 edition = "2021"
@@ -83,7 +83,6 @@ windows = { version = "0.61", features = [
 ] }
 base64 = "0.22"
 tauri-plugin-autostart = "2.5.1"
-tauri-plugin-updater = "2"
 window-vibrancy = "0.7.1"
 wmi = "0.14"
 tokio = { version = "1", features = ["time", "sync"] }
@@ -98,7 +97,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 keyring = { version = "3", features = ["windows-native"] }
 rrule = "0.14"
 chrono-tz = "0.10"
-zip = { version = "4.6", default-features = false, features = ["deflate-flate2"] }
 
 [profile.release]
 strip = true
