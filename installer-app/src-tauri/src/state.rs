@@ -6,6 +6,8 @@ pub struct LaunchArgs {
     pub prefill_desktop_shortcut: bool,
     pub auto_install: bool,
     pub auto_uninstall: bool,
+    /// Roaming folder of the Windows account that asked for its data to be deleted.
+    pub remove_data_from: Option<String>,
     pub wait_pid: Option<u32>,
     pub cleanup_self: bool,
 }
@@ -23,6 +25,7 @@ pub fn parse_launch_args() -> LaunchArgs {
         prefill_desktop_shortcut: true,
         auto_install: false,
         auto_uninstall: false,
+        remove_data_from: None,
         wait_pid: None,
         cleanup_self: false,
     };
@@ -33,6 +36,8 @@ pub fn parse_launch_args() -> LaunchArgs {
             out.prefill_all_users = true;
         } else if arg == "--auto-uninstall" {
             out.auto_uninstall = true;
+        } else if let Some(v) = arg.strip_prefix("--remove-data-from=") {
+            out.remove_data_from = Some(v.to_string());
         } else if arg == "--auto-install" {
             out.auto_install = true;
         } else if arg == "--no-desktop-shortcut" {

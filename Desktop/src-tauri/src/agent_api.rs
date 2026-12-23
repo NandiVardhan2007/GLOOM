@@ -786,6 +786,13 @@ pub fn run_cli(args: &[String]) -> Option<i32> {
             crate::native_uninstall::remove_autostart();
             return Some(0);
         }
+        Some("remove-data") => {
+            return Some(if crate::native_uninstall::remove_user_data() {
+                0
+            } else {
+                1
+            });
+        }
         _ => {}
     }
     if args.get(2).map(String::as_str) == Some("ask") {

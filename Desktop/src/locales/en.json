@@ -276,6 +276,8 @@
   "about.uninstall.desc": "Doesn't require Windows Settings to be open",
   "about.version": "Version {version}",
   "about.updates.group": "Software Updates",
+  "about.updateCheck": "Check for Updates Daily",
+  "about.updateCheck.desc": "When off, GLOOM only checks when you press the button below",
   "about.autoUpdate": "Auto Update",
   "about.autoUpdate.desc": "Update automatically on startup",
   "about.prerelease": "Get pre-releases",

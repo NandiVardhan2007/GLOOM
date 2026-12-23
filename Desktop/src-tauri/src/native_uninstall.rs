@@ -188,6 +188,54 @@ pub fn remove_autostart() {
     }
 }
 
+fn remove_folder(dir: &Path) -> bool {
+    // WebView2 can hold its files for a moment after GLOOM closes.
+    for _ in 0..20 {
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => return true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return true,
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(250)),
+        }
+    }
+    false
+}
+
+/// Deletes this Windows account's GLOOM settings, history and saved calendar logins.
+/// GLOOM must already be closed. False when something was left behind.
+pub fn remove_user_data() -> bool {
+    let folder = |var: &str| {
+        std::env::var_os(var)
+            .filter(|v| !v.is_empty())
+            .map(|v| PathBuf::from(v).join("com.nandu.gloom"))
+    };
+    let (Some(roaming), Some(local)) = (folder("APPDATA"), folder("LOCALAPPDATA")) else {
+        return false;
+    };
+    let read = |name: &str| std::fs::read(roaming.join(name)).ok();
+
+    // The logins are listed in the files, so they go first.
+    let mut clean = true;
+    let settings = read("settings.json")
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .unwrap_or_default();
+    if let Some(user) = settings["gloom-caldav-username"]
+        .as_str()
+        .filter(|u| !u.is_empty())
+    {
+        clean &= crate::caldav::forget_password(user);
+    }
+    let links = read(crate::ics::LINKS_FILE)
+        .and_then(|b| serde_json::from_slice::<Vec<crate::ics::LinkMeta>>(&b).ok())
+        .unwrap_or_default();
+    for link in links {
+        clean &= crate::ics::forget_link(&link.id);
+    }
+
+    clean &= remove_folder(&roaming);
+    clean &= remove_folder(&local);
+    clean
+}
+
 // Files GLOOM itself puts in the install folder. Keep user-created files intact.
 const APP_FILES: &[&str] = &["gloom.exe", "uninstall.exe", ".install-scope"];
 

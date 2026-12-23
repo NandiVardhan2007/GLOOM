@@ -23,11 +23,52 @@ fn history_path(app: &AppHandle) -> Option<std::path::PathBuf> {
         .map(|dir| dir.join(HISTORY_FILE))
 }
 
+/// Encrypts or decrypts for the signed-in Windows account, so the file can't be
+/// read by other accounts or from a copied disk.
+fn dpapi(data: &[u8], encrypt: bool) -> Option<Vec<u8>> {
+    use windows::Win32::Foundation::{LocalFree, HLOCAL};
+    use windows::Win32::Security::Cryptography::{
+        CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: data.len().try_into().ok()?,
+        pbData: data.as_ptr() as *mut u8,
+    };
+    let mut output = CRYPT_INTEGER_BLOB::default();
+    unsafe {
+        let flags = CRYPTPROTECT_UI_FORBIDDEN;
+        if encrypt {
+            CryptProtectData(&input, None, None, None, None, flags, &mut output)
+        } else {
+            CryptUnprotectData(&input, None, None, None, None, flags, &mut output)
+        }
+        .ok()?;
+        let bytes = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
+        let _ = LocalFree(Some(HLOCAL(output.pbData as *mut _)));
+        Some(bytes)
+    }
+}
+
+/// The saved items, and whether they came from the plain text file older versions wrote.
+fn decode_history(bytes: &[u8]) -> (Vec<ClipboardItem>, bool) {
+    match dpapi(bytes, false) {
+        Some(json) => (serde_json::from_slice(&json).unwrap_or_default(), false),
+        None => match serde_json::from_slice(bytes) {
+            Ok(items) => (items, true),
+            Err(_) => (Vec::new(), false),
+        },
+    }
+}
+
 pub fn load_history(app: &AppHandle) -> Vec<ClipboardItem> {
-    let items: Vec<ClipboardItem> = history_path(app)
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|content| serde_json::from_str(&content).ok())
+    let (items, plain_text) = history_path(app)
+        .and_then(|p| std::fs::read(p).ok())
+        .map(|bytes| decode_history(&bytes))
         .unwrap_or_default();
+    if plain_text {
+        save_history(app, &items);
+    }
 
     if let Ok(mut guard) = CLIPBOARD_HISTORY.lock() {
         *guard = items.clone();
@@ -40,8 +81,13 @@ fn save_history(app: &AppHandle, items: &[ClipboardItem]) {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Ok(content) = serde_json::to_string(items) {
+        let encrypted = serde_json::to_vec(items)
+            .ok()
+            .and_then(|json| dpapi(&json, true));
+        if let Some(content) = encrypted {
             let _ = std::fs::write(path, content);
+        } else {
+            crate::diagnostics::log("clipboard: history could not be encrypted, not saved");
         }
     }
 }
@@ -333,6 +379,19 @@ pub fn request_notch_keyboard_focus(app: AppHandle, focus: bool) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_is_encrypted_and_plain_text_files_still_load() {
+        let mut items = Vec::new();
+        push_clip_internal(&mut items, "secret text".to_string());
+        let json = serde_json::to_vec(&items).unwrap();
+
+        let encrypted = dpapi(&json, true).unwrap();
+        assert!(!encrypted.windows(11).any(|w| w == b"secret text"));
+        assert_eq!(decode_history(&encrypted), (items.clone(), false));
+        assert_eq!(decode_history(&json), (items, true));
+        assert_eq!(decode_history(b"damaged"), (Vec::new(), false));
+    }
 
     #[test]
     fn test_clipboard_item_serialization() {

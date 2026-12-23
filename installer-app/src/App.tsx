@@ -177,6 +177,8 @@ export default function App() {
   const [progress, setProgress] = useState<ProgressPayload>({ stage: "", percent: 0, message: "" });
   const [exePath, setExePath] = useState("");
   const [launchNow, setLaunchNow] = useState(true);
+  const [removeData, setRemoveData] = useState(false);
+  const [dataLeft, setDataLeft] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [feedbackReason, setFeedbackReason] = useState<string | null>(null);
   const [feedbackComment, setFeedbackComment] = useState("");
@@ -188,7 +190,7 @@ export default function App() {
       setState(s);
       if (s.uninstallMode) {
         if (s.autoUninstall) {
-          handleConfirmUninstall();
+          handleConfirmUninstall(s.removeData);
         } else {
           setScreen("uninstall-confirm");
         }
@@ -278,11 +280,11 @@ export default function App() {
     closeWindow();
   };
 
-  const handleConfirmUninstall = async () => {
+  const handleConfirmUninstall = async (withData: boolean) => {
     setScreen("uninstalling");
     const unlisten = await onUninstallProgress((p) => setProgress(p));
     try {
-      await startUninstall();
+      setDataLeft(!(await startUninstall(withData)));
       setScreen("uninstall-done");
     } catch (err) {
       setErrorMsg(String(err));
@@ -413,10 +415,15 @@ export default function App() {
               <Logo size={92} idle />
               <h1>Uninstall GLOOM</h1>
               <p className="muted">This will remove GLOOM and its shortcuts from this computer.</p>
+              <Toggle
+                checked={removeData}
+                onChange={setRemoveData}
+                label="Also delete my settings, clipboard history and calendar logins"
+              />
               <div className="spacer" />
               <div className="actions">
                 <SecondaryButton onClick={() => closeWindow()}>Cancel</SecondaryButton>
-                <PrimaryButton onClick={handleConfirmUninstall}>Uninstall</PrimaryButton>
+                <PrimaryButton onClick={() => handleConfirmUninstall(removeData)}>Uninstall</PrimaryButton>
               </div>
             </motion.div>
           )}
@@ -441,6 +448,12 @@ export default function App() {
                 <CheckCircle2 size={48} strokeWidth={1.5} />
               </motion.div>
               <h1>GLOOM has been uninstalled</h1>
+              {dataLeft && (
+                <p className="muted">
+                  Some of your GLOOM data could not be deleted. To remove it, delete the com.nandu.gloom folders in
+                  %APPDATA% and %LOCALAPPDATA%, and any GLOOM entries in Windows Credential Manager.
+                </p>
+              )}
 
               {!feedbackSent ? (
                 <>

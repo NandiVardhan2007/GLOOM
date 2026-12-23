@@ -13,7 +13,7 @@ use crate::caldav::{error_chain, unescape, unfold};
 use crate::calendar_sync::{self, link_key, CalEvent, SourceData, LOOKAHEAD_DAYS, LOOKBACK_DAYS};
 
 const KEYRING_SERVICE: &str = "Gloom Calendar Link";
-const LINKS_FILE: &str = "calendar_links.json";
+pub const LINKS_FILE: &str = "calendar_links.json";
 const MAX_BYTES: usize = 15 * 1024 * 1024;
 const MAX_LINKS: usize = 12;
 const MAX_OCCURRENCES: u16 = 1500;
@@ -59,6 +59,11 @@ fn write_links(app: &AppHandle, links: &[LinkMeta]) -> Result<(), String> {
 
 fn secret(id: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(KEYRING_SERVICE, id).map_err(|e| e.to_string())
+}
+
+/// True when the private link is gone from Windows Credential Manager.
+pub fn forget_link(id: &str) -> bool {
+    secret(id).is_ok_and(|e| matches!(e.delete_credential(), Ok(()) | Err(keyring::Error::NoEntry)))
 }
 
 fn saved_url(id: &str) -> Option<String> {
@@ -691,9 +696,7 @@ pub async fn ics_add_link(
 
 #[tauri::command]
 pub fn ics_remove_link(app: AppHandle, id: String) -> Result<calendar_sync::CalendarState, String> {
-    if let Ok(entry) = secret(&id) {
-        let _ = entry.delete_credential();
-    }
+    forget_link(&id);
     let links: Vec<LinkMeta> = list_links(&app)
         .into_iter()
         .filter(|l| l.id != id)

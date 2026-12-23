@@ -259,7 +259,7 @@ GLOOM is maintained as an independent open-source project. If GLOOM enhances you
 
 ## Privacy
 
-GLOOM has no accounts, ads or tracking. Weather, updates, fonts and calendar sync contact outside services. The [privacy policy](PRIVACY.md) lists what is sent and what is stored on your PC.
+GLOOM has no accounts, ads or tracking. Weather, updates and calendar sync contact outside services. The [privacy policy](PRIVACY.md) lists what is sent and what is stored on your PC.
 
 ---
 
@@ -271,4 +271,4 @@ Copyright (c) 2026 GLOOM Contributors
 
 ### Credits
 
-Includes code from [Nectar](https://github.com/kua8/Nectar) (GPL-3.0) by kua8 and contributors, modified for GLOOM since November 2026. Nectar began as a fork of [Bloom](https://github.com/SehajveerSingh2005/bloom) by Sehajveer Singh.
+Includes code from [Nectar](https://github.com/kua8/Nectar) (GPL-3.0) by kua8 and contributors, modified for GLOOM since November 2026. Nectar began as a fork of [Bloom](https://github.com/SehajveerSingh2005/bloom) by Sehajveer Singh. The [Inter](https://github.com/rsms/inter) font is used under the SIL Open Font License.
