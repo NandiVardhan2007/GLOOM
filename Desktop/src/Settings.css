@@ -341,7 +341,7 @@ body {
   right: 0;
   bottom: 0;
   background-color: var(--gloom-group-bg, rgba(255, 255, 255, 0.15));
-  transition: .3scubic-bezier(0.4, 0.0, 0.2, 1);
+  transition: 0.3s cubic-bezier(0.4, 0.0, 0.2, 1);
   border-radius: 24px;
   border: 1px solid var(--gloom-border, rgba(255, 255, 255, 0.05));
 }
@@ -357,6 +357,16 @@ body {
   transition: 0.3s cubic-bezier(0.4, 0.0, 0.2, 1);
   border-radius: 50%;
   box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+}
+
+.toggle-switch input:focus-visible + .slider,
+.setting-item[role="button"]:focus-visible {
+  outline: 2px solid var(--gloom-highlight, #34c759);
+  outline-offset: 2px;
+}
+
+.setting-item[role="button"]:focus-visible {
+  outline-offset: -2px;
 }
 
 input:checked + .slider {

@@ -680,5 +680,13 @@
   "notch.agentSound.custom": "صوتك الخاص",
   "notch.agentSound.play": "تشغيل",
   "notch.agentSound.choose": "اختر ملفًا",
-  "notch.agentSound.reset": "إعادة"
+  "notch.agentSound.reset": "إعادة",
+  "clipboard.empty": "يظهر النص المنسوخ هنا",
+  "panel.clipboard": "الحافظة",
+  "edgeArea.label": "منطقة حافة الشاشة",
+  "edgeArea.full": "حافة الشاشة بالكامل",
+  "edgeArea.narrow": "بالقرب منها فقط",
+  "edgeArea.notch.desc": "المكان الذي يفتح فيه لمس الحافة العلوية النوتش في الوضعين الذكي والخفي. يتجاهل خيار «بالقرب منها فقط» بقية الحافة مثل الزوايا.",
+  "edgeArea.dock.desc": "المكان الذي يُظهر فيه لمس الحافة السفلية الشريط في الوضعين الذكي والخفي. يتجاهل خيار «بالقرب منها فقط» بقية الحافة مثل الزوايا.",
+  "tabs.diagnostics": "التشخيص"
 }

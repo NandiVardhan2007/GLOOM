@@ -31,6 +31,13 @@ fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
 }
 
+/// Quotes one argument the way Windows programs parse it back: backslashes
+/// before the closing quote must be doubled, or `D:\Apps\` swallows the rest.
+pub fn quote_arg(arg: &str) -> String {
+    let trailing = arg.len() - arg.trim_end_matches('\\').len();
+    format!("\"{arg}{}\"", "\\".repeat(trailing))
+}
+
 pub fn relaunch_elevated(args: &[String]) -> windows::core::Result<()> {
     unsafe {
         let exe = std::env::current_exe().map_err(|_| windows::core::Error::from_win32())?;
@@ -52,5 +59,22 @@ pub fn relaunch_elevated(args: &[String]) -> windows::core::Result<()> {
             return Err(windows::core::Error::from_win32());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quote_arg;
+
+    #[test]
+    fn trailing_backslashes_do_not_escape_the_closing_quote() {
+        assert_eq!(
+            quote_arg(r"--install-dir=D:\My Apps"),
+            r#""--install-dir=D:\My Apps""#
+        );
+        assert_eq!(
+            quote_arg(r"--install-dir=D:\Apps\"),
+            r#""--install-dir=D:\Apps\\""#
+        );
     }
 }

@@ -680,5 +680,13 @@
   "notch.agentSound.custom": "Eigener Ton",
   "notch.agentSound.play": "Abspielen",
   "notch.agentSound.choose": "Datei wählen",
-  "notch.agentSound.reset": "Zurücksetzen"
+  "notch.agentSound.reset": "Zurücksetzen",
+  "clipboard.empty": "Kopierter Text erscheint hier",
+  "panel.clipboard": "Zwischenablage",
+  "edgeArea.label": "Kantenbereich",
+  "edgeArea.full": "Gesamte Bildschirmkante",
+  "edgeArea.narrow": "Nur in der Nähe",
+  "edgeArea.notch.desc": "Wo das Berühren der oberen Kante die Notch in den Modi Smart und Peek öffnet. „Nur in der Nähe“ ignoriert den Rest der Kante, z. B. die Ecken.",
+  "edgeArea.dock.desc": "Wo das Berühren der unteren Kante das Dock in den Modi Smart und Peek anzeigt. „Nur in der Nähe“ ignoriert den Rest der Kante, z. B. die Ecken.",
+  "tabs.diagnostics": "Diagnose"
 }

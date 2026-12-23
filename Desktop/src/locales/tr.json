@@ -680,5 +680,13 @@
   "notch.agentSound.custom": "Kendi sesin",
   "notch.agentSound.play": "Çal",
   "notch.agentSound.choose": "Dosya seç",
-  "notch.agentSound.reset": "Sıfırla"
+  "notch.agentSound.reset": "Sıfırla",
+  "clipboard.empty": "Kopyalanan metinler burada görünür",
+  "panel.clipboard": "Pano",
+  "edgeArea.label": "Kenar algılama alanı",
+  "edgeArea.full": "Tüm ekran kenarı",
+  "edgeArea.narrow": "Yalnızca yakınında",
+  "edgeArea.notch.desc": "Akıllı ve Göz Atma modlarında üst kenara dokunmanın çentiği nerede açacağı. \"Yalnızca yakınında\" köşeler gibi kenarın geri kalanını yok sayar.",
+  "edgeArea.dock.desc": "Akıllı ve Göz Atma modlarında alt kenara dokunmanın dock'u nerede göstereceği. \"Yalnızca yakınında\" köşeler gibi kenarın geri kalanını yok sayar.",
+  "tabs.diagnostics": "Tanılama"
 }

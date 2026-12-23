@@ -62,7 +62,7 @@ pub fn relaunch_elevated(
     desktop_shortcut: bool,
 ) -> Result<(), String> {
     let mut args = vec![
-        format!("--install-dir=\"{}\"", install_dir),
+        crate::elevate::quote_arg(&format!("--install-dir={install_dir}")),
         "--auto-install".to_string(),
     ];
     if all_users {
@@ -196,12 +196,20 @@ pub async fn start_install(
         return Err("This installer was built without a bundled app payload.".to_string());
     }
 
-    let install_path = std::path::PathBuf::from(&install_dir);
+    let install_path = std::path::PathBuf::from(install_dir.trim());
+    if !install_path.is_absolute() {
+        return Err("Choose a full folder path to install to, such as C:\\Apps\\GLOOM.".to_string());
+    }
     let _install_lock = crate::payload::acquire_install_lock(&install_path)?;
 
     let app_extract = app.clone();
     let install_path_extract = install_path.clone();
     let wait_pid = crate::state::parse_launch_args().wait_pid;
+    let desktop_lnk =
+        crate::known_folders::desktop_dir(all_users).map(|dir| dir.join("GLOOM.lnk"));
+    // An update keeps the user's choice: a desktop shortcut they deleted stays deleted.
+    let desktop_shortcut = desktop_shortcut
+        && (wait_pid.is_none() || desktop_lnk.as_ref().is_some_and(|lnk| lnk.exists()));
     tauri::async_runtime::spawn_blocking(move || {
         crate::payload::install(&install_path_extract, wait_pid, |p, _msg| {
             let _ = app_extract.emit(
@@ -234,8 +242,7 @@ pub async fn start_install(
         let _ = crate::shortcuts::create_shortcut(&lnk, &exe_path, "", &exe_path, "GLOOM");
     }
     if desktop_shortcut {
-        if let Some(dir) = crate::known_folders::desktop_dir(all_users) {
-            let lnk = dir.join("GLOOM.lnk");
+        if let Some(lnk) = desktop_lnk {
             let _ = crate::shortcuts::create_shortcut(&lnk, &exe_path, "", &exe_path, "GLOOM");
         }
     }
@@ -305,6 +312,9 @@ pub fn run_agent_hooks(exe: &std::path::Path, action: &str) {
 
 #[tauri::command]
 pub fn launch_app(exe_path: String) -> Result<(), String> {
+    if !std::path::Path::new(&exe_path).is_file() {
+        return Err("GLOOM is not installed in this folder.".to_string());
+    }
     if crate::elevate::is_elevated() {
         std::process::Command::new("explorer.exe")
             .arg(&exe_path)

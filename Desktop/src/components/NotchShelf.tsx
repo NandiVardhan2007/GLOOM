@@ -179,7 +179,7 @@ export function NotchShelf({ items, dropActive, onReorder, onRemove, onClear, on
     if (item.kind === "file" && item.path) {
       invoke("shelf_open", { path: item.path }).catch(() => { });
     } else if (item.text) {
-      navigator.clipboard.writeText(item.text).then(() => {
+      invoke("copy_text", { text: item.text }).then(() => {
         setCopiedId(item.id);
         setTimeout(() => setCopiedId((cur) => (cur === item.id ? null : cur)), 1200);
       }).catch(() => { });

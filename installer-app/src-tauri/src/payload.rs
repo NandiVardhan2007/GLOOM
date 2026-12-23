@@ -1,4 +1,4 @@
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -146,6 +146,9 @@ fn install_payload<F: FnMut(f32, &str)>(
         validate_windows_executable(&staged_exe)?;
         if let Some(pid) = wait_pid {
             wait_for_process_exit(pid)?;
+        }
+        if app_exe_path(dest).exists() {
+            crate::uninstall::stop_running_gloom(dest);
         }
         replace_installed_executable(&staged_exe, dest, &token)
     })();
@@ -376,16 +379,9 @@ fn replace_installed_executable(
         });
     }
 
-    if had_previous {
-        if let Err(e) = std::fs::remove_file(&backup) {
-            let _ = std::fs::remove_file(&target);
-            let restore = std::fs::rename(&backup, &target).err();
-            return Err(match restore {
-                Some(restore_error) => format!("could not remove the previous GLOOM executable ({e}) or restore it ({restore_error})"),
-                None => format!("could not remove the previous GLOOM executable: {e}"),
-            });
-        }
-    }
+    // The new version is in place. A backup that is still locked (antivirus, a
+    // lingering process) is pruned by a later install, so it must not undo this one.
+    let _ = std::fs::remove_file(&backup);
 
     Ok(target)
 }
@@ -401,7 +397,7 @@ fn unique_token() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Cursor;
+    use std::io::{Cursor, Write};
     use zip::write::SimpleFileOptions;
     use zip::ZipWriter;
 
@@ -477,6 +473,28 @@ mod tests {
             .filter_map(|entry| entry.file_name().into_string().ok())
             .any(|name| name.starts_with(".gloom-new-") || name.starts_with(".gloom-previous-"));
         assert!(!leftovers);
+        std::fs::remove_dir_all(install_dir).unwrap();
+    }
+
+    #[test]
+    fn a_locked_previous_version_does_not_undo_the_install() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SHARE_READ_AND_DELETE: u32 = 1 | 4;
+
+        let install_dir = test_dir("locked");
+        std::fs::create_dir_all(&install_dir).unwrap();
+        let existing = app_exe_path(&install_dir);
+        std::fs::write(&existing, b"previous version").unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_READ_AND_DELETE)
+            .open(&existing)
+            .unwrap();
+
+        let exe = test_exe();
+        install_payload(&test_archive(APP_EXE, &exe), &install_dir, None, |_, _| {}).unwrap();
+        assert_eq!(std::fs::read(&existing).unwrap(), exe);
+        drop(held);
         std::fs::remove_dir_all(install_dir).unwrap();
     }
 

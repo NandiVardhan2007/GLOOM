@@ -20,19 +20,11 @@ const ULTRA_ARGS: &str = " --disable-gpu";
 
 fn settings_file() -> Option<std::path::PathBuf> {
     let appdata = std::env::var_os("APPDATA")?;
-    let path = std::path::PathBuf::from(&appdata)
-        .join("com.nandu.gloom")
-        .join("settings.json");
-    if path.exists() {
-        return Some(path);
-    }
-    let legacy = std::path::PathBuf::from(appdata)
-        .join("com.nandu.gloom")
-        .join("settings.json");
-    if legacy.exists() {
-        return Some(legacy);
-    }
-    Some(path)
+    Some(
+        std::path::PathBuf::from(appdata)
+            .join("com.nandu.gloom")
+            .join("settings.json"),
+    )
 }
 
 fn read_setting(key: &str) -> Option<serde_json::Value> {
@@ -53,7 +45,7 @@ fn flag_enabled(key: &str) -> bool {
 
 pub fn arguments() -> String {
     let mut args = String::from(BASE_ARGS);
-    if flag_enabled("gloom-ram-ultra") || flag_enabled("gloom-ram-ultra") {
+    if flag_enabled("gloom-ram-ultra") {
         args.push_str(ULTRA_ARGS);
     }
     args

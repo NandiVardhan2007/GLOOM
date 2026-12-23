@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 
-fn stop_running_gloom(install_dir: &Path) {
+pub fn stop_running_gloom(install_dir: &Path) {
     let target = install_dir
         .join("gloom.exe")
         .to_string_lossy()

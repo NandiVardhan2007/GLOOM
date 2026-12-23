@@ -2601,6 +2601,50 @@ img {
     color: #fff;
 }
 
+.clip-list {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    margin-bottom: 34px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    scrollbar-width: none;
+}
+
+.clip-item {
+    flex: 0 0 28px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.07);
+    color: rgba(255, 255, 255, 0.75);
+    font-size: 11px;
+    text-align: start;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+.clip-item:hover,
+.clip-item:focus-visible {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+}
+
+.clip-item svg { flex: 0 0 auto; }
+
+.clip-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .media-source-btn {
     flex: 0 0 auto;
     display: flex;

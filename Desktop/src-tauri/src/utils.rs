@@ -787,11 +787,45 @@ pub fn init_settings_cache(app: &tauri::AppHandle) {
     }
 }
 
-/// Replace the entire settings cache (used by the file watcher on external changes).
-pub fn replace_settings_cache(new_settings: std::collections::HashMap<String, serde_json::Value>) {
-    if let Ok(mut cache) = settings_cache().lock() {
-        *cache = new_settings;
+type Settings = std::collections::HashMap<String, serde_json::Value>;
+
+/// The only writer of settings.json: applies `edit` to what is on disk, swaps
+/// the result in, and refreshes the cache. A crash or a second window saving at
+/// the same moment can't leave a half-written file or drop a setting.
+pub fn update_settings_file(
+    path: &std::path::Path,
+    edit: impl FnOnce(&mut Settings),
+) -> Result<Settings, String> {
+    static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+    let mut settings = match std::fs::read(path) {
+        Ok(content) => serde_json::from_slice::<Settings>(&content).unwrap_or_else(|e| {
+            crate::diagnostics::log(&format!(
+                "settings: file is damaged ({e}), keeping a copy as settings.json.damaged"
+            ));
+            let _ = std::fs::copy(path, path.with_file_name("settings.json.damaged"));
+            Settings::new()
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::new(),
+        Err(e) => return Err(format!("could not read settings: {e}")),
+    };
+    edit(&mut settings);
+
+    let content = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
+    let temp = path.with_file_name("settings.json.tmp");
+    std::fs::write(&temp, content).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::rename(&temp, path) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!("could not save settings: {e}"));
+    }
+    if let Ok(mut cache) = settings_cache().lock() {
+        *cache = settings.clone();
+    }
+    Ok(settings)
 }
 
 pub fn get_gloom_scale(_app: &tauri::AppHandle) -> f64 {
@@ -808,16 +842,7 @@ pub fn setting_flag(key: &str) -> bool {
     let Ok(guard) = cache.lock() else {
         return false;
     };
-    let val = guard.get(key).or_else(|| {
-        if let Some(stripped) = key.strip_prefix("gloom-") {
-            guard.get(&format!("gloom-{}", stripped))
-        } else if let Some(stripped) = key.strip_prefix("gloom-") {
-            guard.get(&format!("gloom-{}", stripped))
-        } else {
-            None
-        }
-    });
-    match val {
+    match guard.get(key) {
         Some(serde_json::Value::Bool(b)) => *b,
         Some(serde_json::Value::String(s)) => s == "true",
         _ => false,
@@ -827,17 +852,7 @@ pub fn setting_flag(key: &str) -> bool {
 pub fn get_setting_str(_app: &tauri::AppHandle, key: &str) -> Option<String> {
     let cache = crate::state::SETTINGS_CACHE.get()?;
     let guard = cache.lock().ok()?;
-    if let Some(val) = guard.get(key) {
-        return val.as_str().map(|s| s.to_string());
-    }
-    let alt_key = if let Some(stripped) = key.strip_prefix("gloom-") {
-        format!("gloom-{}", stripped)
-    } else if let Some(stripped) = key.strip_prefix("gloom-") {
-        format!("gloom-{}", stripped)
-    } else {
-        return None;
-    };
-    guard.get(&alt_key)?.as_str().map(|s| s.to_string())
+    guard.get(key)?.as_str().map(|s| s.to_string())
 }
 
 /// Re-assert HWND_TOPMOST without activating the window.
@@ -1556,5 +1571,33 @@ mod tests {
             None
         );
         assert_eq!(resolve_executable_path(""), None);
+    }
+}
+
+#[cfg(test)]
+mod settings_file_tests {
+    use super::*;
+
+    #[test]
+    fn saving_keeps_other_settings_and_backs_up_a_damaged_file() {
+        let dir = std::env::temp_dir().join(format!("gloom-settings-test-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let set = |key: &'static str| {
+            update_settings_file(&path, |s| {
+                s.insert(key.into(), "1".into());
+            })
+        };
+
+        set("a").unwrap();
+        assert_eq!(set("b").unwrap().len(), 2);
+
+        std::fs::write(&path, "{ not json").unwrap();
+        assert_eq!(set("c").unwrap().len(), 1);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("settings.json.damaged")).unwrap(),
+            "{ not json"
+        );
+        assert!(!dir.join("settings.json.tmp").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

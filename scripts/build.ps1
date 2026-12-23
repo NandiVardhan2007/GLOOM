@@ -7,7 +7,7 @@ Write-Host " PROJECT GLOOM - Production Build" -ForegroundColor Cyan
 Write-Host "=========================================" -ForegroundColor Cyan
 
 # 1. Verify Prerequisites
-Write-Host "`n[1/3] Verifying toolchain..." -ForegroundColor Yellow
+Write-Host "`n[1/2] Verifying toolchain..." -ForegroundColor Yellow
 $nodeVersion = node --version
 $npmVersion = npm --version
 $rustcVersion = rustc --version

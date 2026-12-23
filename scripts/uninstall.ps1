@@ -11,11 +11,8 @@ Write-Host @"
  ╰──────────────────────────────────────────────────────────────╯
 "@ -ForegroundColor Cyan
 
-Write-Host " [1/3] Stopping running GLOOM instances..." -ForegroundColor Blue
-Stop-Process -Name "gloom" -Force -ErrorAction SilentlyContinue
-Stop-Process -Name "GLOOM" -Force -ErrorAction SilentlyContinue
-
-Write-Host " [2/3] Running GLOOM silent uninstaller..." -ForegroundColor Blue
+# The uninstaller closes GLOOM itself, which also gives the Windows taskbar back.
+Write-Host " [1/2] Running the GLOOM uninstaller..." -ForegroundColor Blue
 $uninstallers = @(
     (Join-Path $env:LOCALAPPDATA "Programs\GLOOM\uninstall.exe"),
     (Join-Path $env:ProgramFiles "GLOOM\uninstall.exe"),
@@ -25,18 +22,20 @@ $uninstallers = @(
 )
 $unins = $uninstallers | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($unins) {
-    $args = if ($unins.EndsWith("uninstall.exe")) { "--uninstall --auto-uninstall" } else { "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES" }
-    Start-Process -FilePath $unins -ArgumentList $args -Wait
+    $uninstallArgs = if ($unins.EndsWith("uninstall.exe")) { "--uninstall --auto-uninstall" } else { "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES" }
+    Start-Process -FilePath $unins -ArgumentList $uninstallArgs -Wait
     Write-Host "       ✔ Native uninstaller completed." -ForegroundColor Green
 }
 
 # Clean any residual shortcuts, configs, and temporary files
-Write-Host " [3/3] Purging residual files, caches, and autostart shortcuts..." -ForegroundColor Blue
+Write-Host " [2/2] Removing leftover files, settings and shortcuts..." -ForegroundColor Blue
 Remove-Item -Path (Join-Path $env:LOCALAPPDATA "GLOOM") -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -Path (Join-Path $env:LOCALAPPDATA "Programs\GLOOM") -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -Path (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\GLOOM") -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -Path (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup\GLOOM.lnk") -Force -ErrorAction SilentlyContinue
 Remove-Item -Path (Join-Path ([Environment]::GetFolderPath("Desktop")) "GLOOM.lnk") -Force -ErrorAction SilentlyContinue
-Remove-Item -Path (Join-Path $env:TEMP "*gloom*") -Recurse -Force -ErrorAction SilentlyContinue
+foreach ($name in "com.nandu.gloom", "com.nandu.gloom.installer") {
+    Remove-Item -Path (Join-Path $env:APPDATA $name), (Join-Path $env:LOCALAPPDATA $name) -Recurse -Force -ErrorAction SilentlyContinue
+}
 
-Write-Host "`n ✔ GLOOM has been completely uninstalled with zero leftovers.`n" -ForegroundColor Green
+Write-Host "`n ✔ GLOOM and its settings have been removed.`n" -ForegroundColor Green

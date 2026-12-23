@@ -774,7 +774,7 @@ pub async fn open_app(app: AppHandle, window: Window, app_name: String, args: Op
         return;
     }
 
-    if app_name == "gloom-settings" || app_name == "gloom-settings" {
+    if app_name == "gloom-settings" {
         open_settings_window(app);
         return;
     }
@@ -1920,7 +1920,7 @@ pub async fn get_app_icon(
     let cache_path = cache_dir.join("icons_cache.json");
     let cache_key = get_cache_key(&path, name.as_deref());
 
-    if path == "gloom-settings" || path == "gloom-settings" {
+    if path == "gloom-settings" {
         if let Some(icon) = app.default_window_icon() {
             if let Some(rgba) =
                 image::RgbaImage::from_raw(icon.width(), icon.height(), icon.rgba().to_vec())
@@ -3427,6 +3427,12 @@ pub async fn get_diagnostics(app: AppHandle) -> String {
 }
 
 #[tauri::command]
+pub fn log_ui_error(window: tauri::WebviewWindow, message: String) {
+    let message: String = message.chars().take(2000).collect();
+    crate::diagnostics::log(&format!("ui crash in {}: {message}", window.label()));
+}
+
+#[tauri::command]
 pub fn open_log_folder() -> Result<(), String> {
     let dir = crate::diagnostics::log_dir().ok_or_else(|| "No log folder yet".to_string())?;
     std::process::Command::new("explorer")
@@ -3719,20 +3725,9 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
         .app_config_dir()
         .map_err(|e| e.to_string())?
         .join("settings.json");
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let mut settings = HashMap::new();
-    if let Ok(content) = std::fs::read_to_string(&path) {
-        if let Ok(existing) = serde_json::from_str::<HashMap<String, serde_json::Value>>(&content) {
-            settings = existing;
-        }
-    }
-    settings.insert(key.clone(), value);
-    let content = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
-    std::fs::write(path, content).map_err(|e| e.to_string())?;
-
-    crate::utils::replace_settings_cache(settings.clone());
+    let settings = crate::utils::update_settings_file(&path, |settings| {
+        settings.insert(key.clone(), value);
+    })?;
 
     let _ = app.emit(
         "settings-changed",
@@ -3747,6 +3742,10 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
         let on = matches!(settings[&key].as_str(), Some("true"))
             || settings[&key].as_bool() == Some(true);
         std::thread::spawn(move || crate::agent_api::set_hooks(on));
+    }
+
+    if key == "gloom-panel-clipboard-enabled" && !crate::clipboard::enabled(&app) {
+        crate::clipboard::clear_clipboard_history(app.clone())?;
     }
 
     if key == "gloom-notch-hotkey" {
@@ -3816,6 +3815,18 @@ pub fn set_notch_mode_for_window(
     )
 }
 
+/// Lets the UI tell an empty settings file from a missing or unreadable one.
+#[tauri::command]
+pub fn settings_file_readable(app: AppHandle) -> bool {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .and_then(|dir| std::fs::read_to_string(dir.join("settings.json")).ok())
+        .is_some_and(|content| {
+            serde_json::from_str::<HashMap<String, serde_json::Value>>(&content).is_ok()
+        })
+}
+
 #[tauri::command]
 pub fn load_settings(app: AppHandle) -> Result<HashMap<String, serde_json::Value>, String> {
     let path = match app.path().app_config_dir() {
@@ -3837,8 +3848,7 @@ pub fn reset_settings(app: AppHandle) -> Result<(), String> {
         .app_config_dir()
         .map_err(|e| e.to_string())?
         .join("settings.json");
-    std::fs::write(&path, "{}").map_err(|e| e.to_string())?;
-    crate::utils::replace_settings_cache(HashMap::new());
+    crate::utils::update_settings_file(&path, |settings| settings.clear())?;
     Ok(())
 }
 
@@ -4722,14 +4732,10 @@ pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
         .app_config_dir()
         .map_err(|e| e.to_string())?
         .join("settings.json");
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+    crate::utils::update_settings_file(&path, |settings| *settings = imported.clone())?;
+    if !crate::clipboard::enabled(&app) {
+        crate::clipboard::clear_clipboard_history(app.clone())?;
     }
-
-    let content = serde_json::to_string_pretty(&imported).map_err(|e| e.to_string())?;
-    std::fs::write(&path, content).map_err(|e| e.to_string())?;
-
-    crate::utils::replace_settings_cache(imported.clone());
 
     // Broadcast changes for every imported key so all windows re-sync
     for (key, value) in &imported {

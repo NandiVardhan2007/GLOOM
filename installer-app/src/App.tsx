@@ -246,6 +246,8 @@ export default function App() {
     } catch (err) {
       setErrorMsg(String(err));
       setScreen("error");
+      // A failed update leaves the previous version in place, so bring it back.
+      if (autoFinish) await launchApp(`${dir}\\gloom.exe`).catch(() => {});
     } finally {
       unlisten();
     }

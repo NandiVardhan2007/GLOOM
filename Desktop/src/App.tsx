@@ -22,7 +22,8 @@ import { NotchTour, TOUR_STEPS } from "./components/NotchTour";
 import { useStopwatch } from "./hooks/useStopwatch";
 import { t as translate, useT } from "./i18n";
 import { NotchShelf, useShelf } from "./components/NotchShelf";
-import { parseCcLayout, parsePanelOrder, resolveCcLayout, type CcKind } from "./panelOrder";
+import { NotchClipboard, useClipboardHistory } from "./components/NotchClipboard";
+import { DEFAULT_PANEL_ORDER, parseCcLayout, parsePanelOrder, resolveCcLayout, type CcKind, type PanelId } from "./panelOrder";
 import { NotchProgressBorder } from "./components/NotchProgressBorder";
 import { SurfaceShape } from "./components/SurfaceShape";
 import { playAgentSound } from "./agentSounds";
@@ -412,6 +413,8 @@ function App() {
     if (raw === "auto-hide") return "smart";
     return raw;
   });
+  const notchModeRef = useRef(notchMode);
+  notchModeRef.current = notchMode;
 
 
   useEffect(() => {
@@ -537,7 +540,9 @@ function App() {
     if (raw === "auto-hide") return "smart";
     return raw;
   });
-  const [dndActive, setDndActive] = useState(false);
+  const [dndActive, setDndActive] = useState(() => localStorage.getItem("gloom-dnd") === "true");
+  const dndActiveRef = useRef(dndActive);
+  dndActiveRef.current = dndActive;
   const [dockEnabled, setDockEnabled] = useState(() => localStorage.getItem("gloom-dock-enabled") !== "false");
   const [isNotchHovered, setIsNotchHovered] = useState(false);
   const [agentActivity, setAgentActivity] = useState<AgentActivity | null>(null);
@@ -557,7 +562,7 @@ function App() {
   const dockModeInitial = useRef(true);
   const notchModeInitial = useRef(true);
 
-  const [gloomMode, setGLOOMMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'agent'>('status');
+  const [gloomMode, setGLOOMMode] = useState<PanelId | 'agent'>('status');
   const [tourActive, setTourActive] = useState(false);
 
   const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
@@ -743,6 +748,7 @@ function App() {
   const [settingsRememberMode, setSettingsRememberMode] = useState(() => localStorage.getItem("gloom-notch-remember-mode") === "true");
   const [panelControlCenter, setPanelControlCenter] = useState(() => localStorage.getItem("gloom-panel-control-center-enabled") !== "false");
   const [panelShelf, setPanelShelf] = useState(() => localStorage.getItem("gloom-panel-shelf-enabled") !== "false");
+  const [panelClipboard, setPanelClipboard] = useState(() => localStorage.getItem("gloom-panel-clipboard-enabled") !== "false");
   const [panelStatus, setPanelStatus] = useState(() => localStorage.getItem("gloom-panel-status-enabled") !== "false");
   const [panelOrder, setPanelOrder] = useState(() => parsePanelOrder(localStorage.getItem("gloom-panel-order")));
   const [ccLayout, setCcLayout] = useState(() => parseCcLayout(localStorage.getItem("gloom-cc-layout")));
@@ -981,6 +987,8 @@ function App() {
       "gloom-notch-remember-mode": setSettingsRememberMode,
       "gloom-panel-control-center-enabled": (v) => setPanelControlCenter(v !== false && v !== "false"),
       "gloom-panel-shelf-enabled": (v) => setPanelShelf(v !== false && v !== "false"),
+      "gloom-panel-clipboard-enabled": (v) => setPanelClipboard(v !== false && v !== "false"),
+      "gloom-dnd": (v) => setDndActive(v === true || v === "true"),
       "gloom-panel-status-enabled": (v) => setPanelStatus(v !== false && v !== "false"),
       "gloom-panel-order": (v) => setPanelOrder(parsePanelOrder(v === null ? null : String(v))),
       "gloom-cc-layout": (v) => setCcLayout(parseCcLayout(v === null ? null : String(v))),
@@ -1183,19 +1191,23 @@ function App() {
   // Music shifts position based on playing state:
   // Playing: command-center → music → status → calendar (active, near command-center)
   // Paused:  command-center → status → music → calendar (secondary, after status)
+  const clipboardEnabled = isNotchWindow && !settingsLegacyMode && panelClipboard;
+  const clips = useClipboardHistory(clipboardEnabled);
+
   const availableNotchModes = () => {
     const musicBeforeStatus = isPlaying && mediaInfo.has_media && settingsMusicModeEnabled;
-    const modes: ('command-center' | 'status' | 'music' | 'calendar' | 'shelf')[] = panelOrder
+    const modes: PanelId[] = panelOrder
       ? [...panelOrder]
       : musicBeforeStatus
-        ? ['command-center', 'music', 'status', 'calendar', 'shelf']
-        : ['command-center', 'status', 'music', 'calendar', 'shelf'];
+        ? ['command-center', 'music', 'status', 'calendar', 'shelf', 'clipboard']
+        : [...DEFAULT_PANEL_ORDER];
     const noStatusWidgets = !panelStatus || statusWidgets.left.length + statusWidgets.right.length === 0;
     return modes.filter(m => {
       if (m === 'status' && noStatusWidgets && gloomMode !== 'status') return false;
       if (m === 'music' && (!settingsMusicModeEnabled || !mediaInfo.has_media)) return false;
       if (m === 'calendar' && !productivityEnabled) return false;
       if (m === 'shelf' && (!isNotchWindow || settingsLegacyMode || !panelShelf)) return false;
+      if (m === 'clipboard' && !clipboardEnabled) return false;
       if (m === 'command-center' && !panelControlCenter) return false;
       return true;
     });
@@ -1203,7 +1215,7 @@ function App() {
 
   const handleWheel = (e: React.WheelEvent) => {
     const target = e.target as HTMLElement;
-    const scroller = target.closest('.cal-scroll, .cv-list') as HTMLElement | null;
+    const scroller = target.closest('.cal-scroll, .cv-list, .clip-list') as HTMLElement | null;
     if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) return;
 
     if (!isHovered) return;
@@ -1576,7 +1588,7 @@ function App() {
       clearTimeout(clear);
       const next = event.payload;
       const key = next ? `${next.state}:${next.ask?.id ?? ""}` : "";
-      if (windowLabelRef.current === 'main' && next && key !== lastAgentKey.current && (next.state === 'needs_input' || next.state === 'done' || next.state === 'error')) {
+      if (windowLabelRef.current === 'main' && !dndActiveRef.current && next && key !== lastAgentKey.current && (next.state === 'needs_input' || next.state === 'done' || next.state === 'error')) {
         playAgentSound(next.state);
       }
       lastAgentKey.current = key;
@@ -1595,10 +1607,11 @@ function App() {
     const unlisten = listen<{ id: number; app_name: string; title: string; body: string; timestamp: number }>(
       "windows-toast-notification",
       (event) => {
-        clearTimeout(clearTimer);
-        if (event.payload) {
+        if (event.payload && !dndActiveRef.current) {
+          clearTimeout(clearTimer);
           setActiveToast(event.payload);
-          playTactileSound("pop");
+          if (notchModeRef.current === 'peek') triggerEventPeek(5000);
+          if (windowLabelRef.current === 'main') playTactileSound("pop");
           clearTimer = setTimeout(() => {
             setActiveToast(null);
           }, 5000);
@@ -1983,10 +1996,10 @@ function App() {
   });
 
   useEffect(() => {
-    if ((gloomMode === 'command-center' && !panelControlCenter) || (gloomMode === 'shelf' && !panelShelf)) {
+    if ((gloomMode === 'command-center' && !panelControlCenter) || (gloomMode === 'shelf' && !panelShelf) || (gloomMode === 'clipboard' && !panelClipboard)) {
       setGLOOMMode('status');
     }
-  }, [gloomMode, panelControlCenter, panelShelf]);
+  }, [gloomMode, panelControlCenter, panelShelf, panelClipboard]);
 
   useEffect(() => {
     if (gloomMode === 'agent' && (!agentActivity || agentActivity.state === 'working' || agentActivity.state === 'tool' || agentActivity.state === 'done')) setGLOOMMode('status');
@@ -2018,6 +2031,7 @@ function App() {
       : 0;
     if (gloomMode === 'agent') return 340;
     if (gloomMode === 'shelf') return Math.max(300, Math.min(120 + shelf.items.length * 70, 460), widgetsRowWidth);
+    if (gloomMode === 'clipboard') return Math.max(360, widgetsRowWidth);
     if (isCalendarMode) return Math.max(settingsCalendarEnabled && showClockColumn ? 480 : settingsCalendarEnabled ? 310 : 270, 140 + dualClockExtra, widgetsRowWidth);
     if (gloomMode === 'command-center' && isHovered) {
       const totalWidgets = Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2;
@@ -2062,6 +2076,7 @@ function App() {
       return Math.min(300, base + Math.max(0, lines - 2) * 16);
     }
     if (gloomMode === 'shelf') return shelf.items.length === 0 ? 96 : 176;
+    if (gloomMode === 'clipboard') return clips.length === 0 ? 96 : Math.min(300, 90 + clips.length * 32);
     if (gloomMode === 'calendar') return settingsCalendarEnabled ? (caldav.connected ? 350 : 310) : 262;
     if (gloomMode === 'command-center') {
       if (!isHovered) return 36;
@@ -2084,8 +2099,8 @@ function App() {
   };
 
   const isCalendarMode = gloomMode === 'calendar';
-  // Calendar, command center and shelf are big, dense panels; glass styles thicken the fill for them
-  const isPanelOpen = isHovered && (isCalendarMode || gloomMode === 'command-center' || gloomMode === 'shelf');
+  // Calendar, command center, shelf and clipboard are big, dense panels; glass styles thicken the fill for them
+  const isPanelOpen = isHovered && (isCalendarMode || gloomMode === 'command-center' || gloomMode === 'shelf' || gloomMode === 'clipboard');
 
   // Album tints the whole notch, collapsed pill included. The expanded state
   // reads --gloom-bg-expanded and the muted/border vars live on :root, so all
@@ -2180,11 +2195,7 @@ function App() {
           setIsHovered(false);
           if (gloomMode === 'command-center' || gloomMode === 'calendar') rememberedModeRef.current = gloomMode;
           const targetMode = mediaInfo.has_media && isPlaying && settingsMusicCompactNotch ? 'music' : 'status';
-          if (gloomMode === 'music') {
-            setGLOOMMode(targetMode);
-          } else if (gloomMode === 'command-center' || gloomMode === 'calendar' || gloomMode === 'status' || gloomMode === 'shelf' || gloomMode === 'agent') {
-            setGLOOMMode(targetMode);
-          }
+          setGLOOMMode(targetMode);
         }}
         style={{ originY: 0, ...musicTint }}
         transition={{
@@ -2752,7 +2763,14 @@ function App() {
                         className={`cc-circular-btn ${dndActive ? 'active' : ''}`}
                         style={ccStyle("buttons", "dnd")}
                         {...tip(t("cc.dnd"))}
-                        onClick={(e) => { e.stopPropagation(); setDndActive(prev => !prev); }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const next = !dndActive;
+                          setDndActive(next);
+                          if (next) setActiveToast(null);
+                          localStorage.setItem("gloom-dnd", String(next));
+                          invoke("save_setting", { key: "gloom-dnd", value: String(next) }).catch(() => {});
+                        }}
                       >
                         <MoonIcon />
                       </button>
@@ -2880,6 +2898,20 @@ function App() {
                         deferShelfCollapse();
                       }}
                     />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {gloomMode === 'clipboard' && (
+                  <motion.div
+                    key="clipboard"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
+                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                  >
+                    <NotchClipboard items={clips} />
                   </motion.div>
                 )}
               </AnimatePresence>

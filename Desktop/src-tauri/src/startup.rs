@@ -135,7 +135,7 @@ fn create_task() -> bool {
     ok
 }
 
-fn delete_task() {
+pub fn delete_task() {
     if task_exists() {
         schtasks(&["/delete", "/tn", TASK_NAME, "/f"]);
     }
