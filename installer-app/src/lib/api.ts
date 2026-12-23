@@ -11,6 +11,7 @@ export interface InitialState {
   prefillDesktopShortcut: boolean;
   autoInstall: boolean;
   autoUninstall: boolean;
+  removeData: boolean;
   appVersion: string;
   payloadPresent: boolean;
 }
@@ -56,8 +57,8 @@ export const launchApp = (exePath: string): Promise<void> =>
 export const openInstallFolder = (path: string): Promise<void> =>
   isTauri() ? invoke<void>("open_install_folder", { path }) : Promise.resolve(console.log("[preview] open folder", path));
 
-export const startUninstall = (): Promise<void> =>
-  isTauri() ? invoke<void>("start_uninstall") : mockRunUninstall();
+export const startUninstall = (removeData: boolean): Promise<boolean> =>
+  isTauri() ? invoke<boolean>("start_uninstall", { removeData }) : mockRunUninstall();
 
 export const openUrl = (url: string): Promise<void> =>
   isTauri() ? invoke<void>("open_url", { url }) : Promise.resolve(void window.open(url, "_blank"));

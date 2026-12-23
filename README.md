@@ -257,6 +257,24 @@ GLOOM is maintained as an independent open-source project. If GLOOM enhances you
 
 ---
 
+## Privacy
+
+GLOOM has no accounts, ads or tracking. Weather, updates and calendar sync contact outside services. The [privacy policy](PRIVACY.md) lists what is sent and what is stored on your PC.
+
+---
+
+## Code signing policy
+
+GLOOM releases are not signed yet, so Windows may warn you when you run the installer. Each release includes a SHA-256 checksum you can compare.
+
+GLOOM is applying to SignPath Foundation. If accepted, releases will use: free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers, reviewers and approvers: [NandiVardhan2007](https://github.com/NandiVardhan2007)
+- Releases are built from this repository by [GitHub Actions](.github/workflows/build.yml)
+- Privacy: see the [privacy policy](PRIVACY.md)
+
+---
+
 ## License
 
 GLOOM is licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only).
@@ -265,4 +283,4 @@ Copyright (c) 2026 GLOOM Contributors
 
 ### Credits
 
-Includes code from [Nectar](https://github.com/kua8/Nectar) (GPL-3.0) by kua8 and contributors, modified for GLOOM since November 2026. Nectar began as a fork of [Bloom](https://github.com/SehajveerSingh2005/bloom) by Sehajveer Singh.
+Includes code from [Nectar](https://github.com/kua8/Nectar) (GPL-3.0) by kua8 and contributors, modified for GLOOM since November 2026. Nectar began as a fork of [Bloom](https://github.com/SehajveerSingh2005/bloom) by Sehajveer Singh. The [Inter](https://github.com/rsms/inter) font is used under the SIL Open Font License.

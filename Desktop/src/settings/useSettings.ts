@@ -219,6 +219,9 @@ export function useSettings() {
   >("idle");
   const [updateVersion, setUpdateVersion] = useState("");
   const [appVersion, setAppVersion] = useState("");
+  const [updateCheck, setUpdateCheck] = useState(
+    () => localStorage.getItem("gloom-update-check") !== "false"
+  );
   const [autoUpdate, setAutoUpdate] = useState(
     () => localStorage.getItem("gloom-auto-update") === "true"
   );
@@ -297,6 +300,7 @@ export function useSettings() {
       apply(getVal("gloom-show-update-indicator"), setShowUpdateIndicator, readBool);
       apply(getVal("gloom-ram-saver"), setRamSaver, (v) => v === "true");
       apply(getVal("gloom-ram-ultra"), setRamUltra, readBool);
+      apply(getVal("gloom-update-check"), setUpdateCheck, readBool);
       apply(getVal("gloom-auto-update"), setAutoUpdate, readBool);
       apply(getVal("gloom-update-channel"), setPrereleaseChannel, (v) => v === "prerelease");
       apply(getVal("gloom-volume-edge-enabled"), setVolumeEdgeEnabled, readBool);
@@ -479,6 +483,7 @@ export function useSettings() {
     "gloom-low-battery-threshold": setLowBatteryThreshold,
     "gloom-scale": setScale,
     "gloom-temp-unit": (v) => setTempUnitFahrenheit(v === "fahrenheit"),
+    "gloom-update-check": setUpdateCheck,
     "gloom-auto-update": setAutoUpdate,
     "gloom-update-channel": (v) => setPrereleaseChannel(v === "prerelease"),
     "gloom-volume-overlay-enabled": setVolumeOverlayEnabled,
@@ -963,6 +968,12 @@ export function useSettings() {
     saveSetting("gloom-dock-win-number-enabled", String(next));
   };
 
+  const toggleUpdateCheck = () => {
+    const next = !updateCheck;
+    setUpdateCheck(next);
+    saveSetting("gloom-update-check", String(next));
+  };
+
   const toggleAutoUpdate = () => {
     const next = !autoUpdate;
     setAutoUpdate(next);
@@ -1249,6 +1260,8 @@ export function useSettings() {
     // System
     autostart,
     toggleAutostart,
+    updateCheck,
+    toggleUpdateCheck,
     autoUpdate,
     toggleAutoUpdate,
     prereleaseChannel,

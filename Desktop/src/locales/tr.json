@@ -225,6 +225,8 @@
   "about.uninstall.desc": "Windows Ayarları'nın açık olmasını gerektirmez",
   "about.version": "Sürüm {version}",
   "about.updates.group": "Yazılım Güncellemeleri",
+  "about.updateCheck": "Güncellemeleri her gün denetle",
+  "about.updateCheck.desc": "Kapalıyken GLOOM yalnızca aşağıdaki düğmeye bastığınızda denetler",
   "about.autoUpdate": "Otomatik Güncelleme",
   "about.autoUpdate.desc": "Başlangıçta otomatik güncelle",
   "about.prerelease": "Ön sürümleri al",

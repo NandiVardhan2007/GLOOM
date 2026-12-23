@@ -22,6 +22,12 @@ fn entry(username: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(KEYRING_SERVICE, username).map_err(|e| e.to_string())
 }
 
+/// True when no password is left in Windows Credential Manager.
+pub fn forget_password(username: &str) -> bool {
+    entry(username)
+        .is_ok_and(|e| matches!(e.delete_credential(), Ok(()) | Err(keyring::Error::NoEntry)))
+}
+
 fn load_password(username: &str) -> Option<String> {
     entry(username).ok()?.get_password().ok()
 }
@@ -530,9 +536,7 @@ pub async fn caldav_connect(
 #[tauri::command]
 pub fn caldav_disconnect(app: AppHandle) -> Result<calendar_sync::CalendarState, String> {
     if let Some(username) = crate::utils::get_setting_str(&app, "gloom-caldav-username") {
-        if let Ok(e) = entry(&username) {
-            let _ = e.delete_credential();
-        }
+        forget_password(&username);
     }
     calendar_sync::drop_source(&app, ACCOUNT_KEY);
     crate::commands::save_setting(

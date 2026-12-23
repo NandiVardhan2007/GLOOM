@@ -93,12 +93,20 @@ fn remove_app_files_command(install_dir: &Path, all_users: bool) -> String {
     )
 }
 
-pub fn uninstall(install_dir: &Path, all_users: bool, shortcuts: &[PathBuf]) -> Result<(), String> {
+/// Returns whether the user's data was removed.
+pub fn uninstall(
+    install_dir: &Path,
+    all_users: bool,
+    shortcuts: &[PathBuf],
+    remove_data: bool,
+) -> Result<bool, String> {
     stop_running_gloom(install_dir);
 
     let exe = crate::payload::app_exe_path(install_dir);
+    let mut data_removed = false;
     if exe.is_file() {
         crate::commands::run_agent_hooks(&exe, "remove-hooks");
+        data_removed = remove_data && crate::commands::run_agent_hooks(&exe, "remove-data");
     }
 
     for s in shortcuts {
@@ -126,5 +134,5 @@ pub fn uninstall(install_dir: &Path, all_users: bool, shortcuts: &[PathBuf]) -> 
         .or_else(|_| spawn(CREATE_NO_WINDOW))
         .map_err(|e| e.to_string())?;
 
-    Ok(())
+    Ok(data_removed)
 }

@@ -276,6 +276,8 @@
   "about.uninstall.desc": "Nie wymaga otwierania Ustawień Windows",
   "about.version": "Wersja {version}",
   "about.updates.group": "Aktualizacje oprogramowania",
+  "about.updateCheck": "Codziennie sprawdzaj aktualizacje",
+  "about.updateCheck.desc": "Gdy wyłączone, GLOOM sprawdza tylko po naciśnięciu przycisku poniżej",
   "about.autoUpdate": "Automatyczna aktualizacja",
   "about.autoUpdate.desc": "Aktualizuj automatycznie przy uruchomieniu",
   "about.prerelease": "Pobieraj wersje przedpremierowe",

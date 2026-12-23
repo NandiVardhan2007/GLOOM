@@ -1,10 +1,12 @@
 import { emit } from "@tauri-apps/api/event";
-import { Compass, Download, FlaskConical, RefreshCw, FileDown, Upload, RotateCcw, Trash2 } from "lucide-react";
+import { CalendarSync, Compass, Download, FlaskConical, RefreshCw, FileDown, Upload, RotateCcw, Trash2 } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { useT } from "../i18n";
 
 interface AboutTabProps {
   appVersion: string;
+  updateCheck: boolean;
+  toggleUpdateCheck: () => void;
   autoUpdate: boolean;
   toggleAutoUpdate: () => void;
   prereleaseChannel: boolean;
@@ -26,6 +28,8 @@ interface AboutTabProps {
 
 export function AboutTab({
   appVersion,
+  updateCheck,
+  toggleUpdateCheck,
   autoUpdate,
   toggleAutoUpdate,
   prereleaseChannel,
@@ -143,9 +147,16 @@ export function AboutTab({
 
       <div className="setting-group-label">{t("about.updates.group")}</div>
       <div className="setting-group">
+        <SettingRow icon={CalendarSync} label={t("about.updateCheck")} desc={t("about.updateCheck.desc")}>
+          <label className="toggle-switch">
+            <input type="checkbox" checked={updateCheck} onChange={toggleUpdateCheck} />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
         <SettingRow icon={Download} label={t("about.autoUpdate")} desc={t("about.autoUpdate.desc")}>
           <label className="toggle-switch">
-            <input type="checkbox" checked={autoUpdate} onChange={toggleAutoUpdate} />
+            <input type="checkbox" checked={autoUpdate && updateCheck} disabled={!updateCheck} onChange={toggleAutoUpdate} />
             <span className="slider"></span>
           </label>
         </SettingRow>

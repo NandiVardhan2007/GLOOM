@@ -323,12 +323,20 @@ pub fn release_is_old_enough(result: &UpdateCheckResult) -> bool {
     }
 }
 
+/// Off means GLOOM only goes online for updates when the user presses the check button.
+fn automatic_checks_enabled(app: &AppHandle) -> bool {
+    crate::utils::get_setting_str(app, "gloom-update-check").as_deref() != Some("false")
+}
+
 /// Checks for an update at most once per `CHECK_INTERVAL_SECS` unless `force`
 /// is set. Queries GitHub Releases API directly with raw manifest fallback.
 pub async fn check(app: &AppHandle, force: bool) -> Result<UpdateCheckResult, String> {
     if !force {
         if let Some(cached) = cached_result(app) {
             return Ok(cached);
+        }
+        if !automatic_checks_enabled(app) {
+            return Ok(UpdateCheckResult::default());
         }
         #[cfg(debug_assertions)]
         {
@@ -788,8 +796,8 @@ fn validate_windows_installer(path: &std::path::Path) -> Result<(), String> {
 /// Startup entry point: always checks so the UI can show an update badge, and
 /// auto-installs only when the user enabled it and the release has aged.
 pub async fn run_startup_check(app: AppHandle) {
-    let auto_update =
-        crate::utils::get_setting_str(&app, "gloom-auto-update").as_deref() == Some("true");
+    let auto_update = automatic_checks_enabled(&app)
+        && crate::utils::get_setting_str(&app, "gloom-auto-update").as_deref() == Some("true");
 
     if auto_update {
         let _ = app.emit(

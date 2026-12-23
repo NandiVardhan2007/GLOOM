@@ -11,6 +11,7 @@ pub struct InitialState {
     pub prefill_desktop_shortcut: bool,
     pub auto_install: bool,
     pub auto_uninstall: bool,
+    pub remove_data: bool,
     pub app_version: String,
     pub payload_present: bool,
 }
@@ -31,6 +32,7 @@ pub fn get_initial_state() -> InitialState {
         prefill_desktop_shortcut: launch.prefill_desktop_shortcut,
         auto_install: launch.auto_install,
         auto_uninstall: launch.auto_uninstall,
+        remove_data: launch.remove_data_from.is_some(),
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         payload_present: crate::payload::payload_present(),
     }
@@ -198,15 +200,16 @@ pub async fn start_install(
 
     let install_path = std::path::PathBuf::from(install_dir.trim());
     if !install_path.is_absolute() {
-        return Err("Choose a full folder path to install to, such as C:\\Apps\\GLOOM.".to_string());
+        return Err(
+            "Choose a full folder path to install to, such as C:\\Apps\\GLOOM.".to_string(),
+        );
     }
     let _install_lock = crate::payload::acquire_install_lock(&install_path)?;
 
     let app_extract = app.clone();
     let install_path_extract = install_path.clone();
     let wait_pid = crate::state::parse_launch_args().wait_pid;
-    let desktop_lnk =
-        crate::known_folders::desktop_dir(all_users).map(|dir| dir.join("GLOOM.lnk"));
+    let desktop_lnk = crate::known_folders::desktop_dir(all_users).map(|dir| dir.join("GLOOM.lnk"));
     // An update keeps the user's choice: a desktop shortcut they deleted stays deleted.
     let desktop_shortcut = desktop_shortcut
         && (wait_pid.is_none() || desktop_lnk.as_ref().is_some_and(|lnk| lnk.exists()));
@@ -302,12 +305,13 @@ pub async fn start_install(
     Ok(exe_path.to_string_lossy().to_string())
 }
 
-pub fn run_agent_hooks(exe: &std::path::Path, action: &str) {
+pub fn run_agent_hooks(exe: &std::path::Path, action: &str) -> bool {
     use std::os::windows::process::CommandExt;
-    let _ = std::process::Command::new(exe)
+    std::process::Command::new(exe)
         .args(["agent", action])
         .creation_flags(0x0800_0000)
-        .status();
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 #[tauri::command]
@@ -378,23 +382,35 @@ fn install_is_all_users(install_dir: &std::path::Path) -> bool {
     })
 }
 
+/// Another administrator may have approved the prompt; their data isn't what was asked for.
+fn is_own_data(requested_from: Option<&str>, own: &str) -> bool {
+    requested_from.is_none_or(|from| from.eq_ignore_ascii_case(own))
+}
+
+/// Returns whether everything the user asked to remove is gone.
 #[tauri::command]
-pub async fn start_uninstall(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn start_uninstall(app: tauri::AppHandle, remove_data: bool) -> Result<bool, String> {
+    let own_data = std::env::var("APPDATA").unwrap_or_default();
     let self_exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let install_dir = self_exe.parent().ok_or("no parent dir")?.to_path_buf();
 
     let all_users_install = install_is_all_users(&install_dir);
     if all_users_install && !crate::elevate::is_elevated() {
-        crate::elevate::relaunch_elevated(&[
-            "--uninstall".to_string(),
-            "--auto-uninstall".to_string(),
-        ])
-        .map_err(|_| {
+        let mut args = vec!["--uninstall".to_string(), "--auto-uninstall".to_string()];
+        if remove_data {
+            args.push(crate::elevate::quote_arg(&format!(
+                "--remove-data-from={own_data}"
+            )));
+        }
+        crate::elevate::relaunch_elevated(&args).map_err(|_| {
             "Uninstalling an all-users install needs administrator permission.".to_string()
         })?;
         app.exit(0);
-        return Ok(());
+        return Ok(true);
     }
+
+    let requested_from = crate::state::parse_launch_args().remove_data_from;
+    let remove_own_data = remove_data && is_own_data(requested_from.as_deref(), &own_data);
 
     let _install_lock = crate::payload::acquire_install_lock(&install_dir)?;
 
@@ -440,7 +456,8 @@ pub async fn start_uninstall(app: tauri::AppHandle) -> Result<(), String> {
         },
     );
 
-    crate::uninstall::uninstall(&install_dir, all_users_install, &shortcuts)?;
+    let data_removed =
+        crate::uninstall::uninstall(&install_dir, all_users_install, &shortcuts, remove_own_data)?;
 
     let _ = app.emit(
         "uninstall-progress",
@@ -451,7 +468,20 @@ pub async fn start_uninstall(app: tauri::AppHandle) -> Result<(), String> {
         },
     );
 
-    Ok(())
+    Ok(!remove_data || data_removed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_own_data;
+
+    #[test]
+    fn another_accounts_data_is_never_deleted() {
+        let own = r"C:\Users\Admin\AppData\Roaming";
+        assert!(is_own_data(None, own));
+        assert!(is_own_data(Some(r"c:\users\admin\appdata\roaming"), own));
+        assert!(!is_own_data(Some(r"C:\Users\Sam\AppData\Roaming"), own));
+    }
 }
 
 #[tauri::command]

@@ -131,7 +131,7 @@ export function searchZones(query: string, limit = 6): ZoneOption[] {
     .map((zone) => ({ label: zoneCityName(zone), zone, detail: zone.includes("/") ? zone.split("/")[0] : "" }));
 }
 
-const NOTCH_FONT = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+const NOTCH_FONT = '"Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 // Keep in step with .time-flip-container, .time-secondary and .time-secondary-label in App.css.
 const CLOCK_MIN_WIDTH = 60;
 const SECONDARY_CHROME = 18;

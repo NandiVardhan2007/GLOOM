@@ -341,6 +341,8 @@ function SettingsApp() {
           {!query.trim() && activeTab === "about" && (
             <AboutTab
               appVersion={settings.appVersion}
+              updateCheck={settings.updateCheck}
+              toggleUpdateCheck={settings.toggleUpdateCheck}
               autoUpdate={settings.autoUpdate}
               toggleAutoUpdate={settings.toggleAutoUpdate}
               prereleaseChannel={settings.prereleaseChannel}

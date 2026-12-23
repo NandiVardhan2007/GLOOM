@@ -271,6 +271,8 @@
   "about.uninstall.desc": "Die Windows-Einstellungen müssen dafür nicht offen sein",
   "about.version": "Version {version}",
   "about.updates.group": "Software-Updates",
+  "about.updateCheck": "Täglich nach Updates suchen",
+  "about.updateCheck.desc": "Wenn aus, sucht GLOOM nur, wenn du unten auf die Schaltfläche klickst",
   "about.autoUpdate": "Automatisch aktualisieren",
   "about.autoUpdate.desc": "Beim Start automatisch updaten",
   "about.prerelease": "Vorabversionen erhalten",

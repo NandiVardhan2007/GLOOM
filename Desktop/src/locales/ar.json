@@ -271,6 +271,8 @@
   "about.uninstall.desc": "لا يتطلب فتح إعدادات ويندوز",
   "about.version": "الإصدار {version}",
   "about.updates.group": "تحديثات البرنامج",
+  "about.updateCheck": "التحقق من التحديثات يوميًا",
+  "about.updateCheck.desc": "عند الإيقاف، لا يتحقق GLOOM إلا عند الضغط على الزر أدناه",
   "about.autoUpdate": "التحديث التلقائي",
   "about.autoUpdate.desc": "التحديث تلقائيًا عند بدء التشغيل",
   "about.prerelease": "الحصول على الإصدارات التجريبية",

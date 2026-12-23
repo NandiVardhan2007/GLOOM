@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap");
+@import "@fontsource-variable/inter";
 
 html,
 body {
@@ -88,7 +88,7 @@ img {
     /* No overflow:hidden — pseudo-elements for concave corners extend outside the box */
 
     font-family:
-        "Inter",
+        "Inter Variable",
         -apple-system,
         BlinkMacSystemFont,
         "Segoe UI",

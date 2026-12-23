@@ -15,6 +15,7 @@ export const mockInitialState: InitialState = {
   prefillDesktopShortcut: true,
   autoInstall: false,
   autoUninstall: false,
+  removeData: false,
   appVersion: "2.7.0",
   payloadPresent: true,
 };
@@ -52,12 +53,12 @@ export function mockRunInstall(): Promise<string> {
   ]).then(() => String.raw`C:\Users\Preview\AppData\Local\Programs\GLOOM\gloom.exe`);
 }
 
-export function mockRunUninstall(): Promise<void> {
+export function mockRunUninstall(): Promise<boolean> {
   return runProgress("uninstall-progress", [
     { stage: "removing", message: "Removing shortcuts..." },
     { stage: "removing", message: "Removing registry entries..." },
     { stage: "done", message: "Done" },
-  ]);
+  ]).then(() => true);
 }
 
 export function mockListen(channel: string, cb: (e: ProgressPayload) => void) {

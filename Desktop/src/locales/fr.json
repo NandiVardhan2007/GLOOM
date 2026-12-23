@@ -271,6 +271,8 @@
   "about.uninstall.desc": "Pas besoin d’ouvrir les Paramètres Windows",
   "about.version": "Version {version}",
   "about.updates.group": "Mises à jour du logiciel",
+  "about.updateCheck": "Rechercher les mises à jour chaque jour",
+  "about.updateCheck.desc": "Si désactivé, GLOOM ne vérifie que lorsque vous appuyez sur le bouton ci-dessous",
   "about.autoUpdate": "Mise à jour automatique",
   "about.autoUpdate.desc": "Mettre à jour automatiquement au démarrage",
   "about.prerelease": "Recevoir les préversions",

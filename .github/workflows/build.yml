@@ -150,6 +150,11 @@ jobs:
             build-artifacts/latest.json
           retention-days: 14
 
+      - name: Verify Install and Uninstall
+        shell: pwsh
+        timeout-minutes: 8
+        run: ./scripts/test-installer.ps1 -Installer build-artifacts/GLOOM-Setup.exe
+
   # ══════════════════════════════════════════════════════════════
   # 2. PUBLISH GITHUB RELEASE (WINDOWS DEDICATED)
   # ══════════════════════════════════════════════════════════════

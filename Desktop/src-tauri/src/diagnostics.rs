@@ -174,6 +174,11 @@ fn sensitive_key(key: &str) -> bool {
         "url",
         "location",
         "weather-cached",
+        "weather-city",
+        "weather-lat",
+        "weather-lon",
+        "clock-label",
+        "clock-zone",
     ]
     .iter()
     .any(|s| k.contains(s))
@@ -328,4 +333,23 @@ pub fn build_report(app: &AppHandle) -> String {
         let _ = fs::write(dir.join(REPORT_FILE), &report);
     }
     report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sensitive_key;
+
+    #[test]
+    fn location_settings_stay_out_of_the_report() {
+        for key in [
+            "gloom-weather-city",
+            "gloom-weather-lat",
+            "gloom-weather-lon",
+            "gloom-dual-clock-label",
+            "gloom-dual-clock-zone",
+        ] {
+            assert!(sensitive_key(key), "{key}");
+        }
+        assert!(!sensitive_key("gloom-weather-enabled"));
+    }
 }
