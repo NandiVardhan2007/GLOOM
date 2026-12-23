@@ -257,6 +257,12 @@ GLOOM is maintained as an independent open-source project. If GLOOM enhances you
 
 ---
 
+## Privacy
+
+GLOOM has no accounts, ads or tracking. Weather, updates, fonts and calendar sync contact outside services. The [privacy policy](PRIVACY.md) lists what is sent and what is stored on your PC.
+
+---
+
 ## License
 
 GLOOM is licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only).
