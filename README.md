@@ -263,6 +263,18 @@ GLOOM has no accounts, ads or tracking. Weather, updates and calendar sync conta
 
 ---
 
+## Code signing policy
+
+GLOOM releases are not signed yet, so Windows may warn you when you run the installer. Each release includes a SHA-256 checksum you can compare.
+
+GLOOM is applying to SignPath Foundation. If accepted, releases will use: free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers, reviewers and approvers: [NandiVardhan2007](https://github.com/NandiVardhan2007)
+- Releases are built from this repository by [GitHub Actions](.github/workflows/build.yml)
+- Privacy: see the [privacy policy](PRIVACY.md)
+
+---
+
 ## License
 
 GLOOM is licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only).
